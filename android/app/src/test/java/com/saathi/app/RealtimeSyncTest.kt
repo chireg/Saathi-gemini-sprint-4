@@ -75,23 +75,23 @@ class RealtimeSyncTest {
     }
 
     @Test
-    fun inspectionCoalescerCapsMaxWaitAt200Ms() {
-        assertTrue(InspectionCoalescer.DEFAULT_MAX_COALESCE_WAIT_MS <= 200L)
-        assertEquals(200L, InspectionCoalescer.DEFAULT_MAX_COALESCE_WAIT_MS)
+    fun inspectionCoalescerCapsMaxWaitAt320Ms() {
+        assertTrue(InspectionCoalescer.DEFAULT_MAX_COALESCE_WAIT_MS <= 320L)
+        assertEquals(320L, InspectionCoalescer.DEFAULT_MAX_COALESCE_WAIT_MS)
 
         val coalescer = InspectionCoalescer()
-        val firstDelay = coalescer.nextDelayMs(nowMs = 1000L, requestedDelayMs = 150L)
-        assertEquals(150L, firstDelay)
+        val firstDelay = coalescer.nextDelayMs(nowMs = 1000L, requestedDelayMs = 220L)
+        assertEquals(220L, firstDelay)
 
-        val secondDelay = coalescer.nextDelayMs(nowMs = 1120L, requestedDelayMs = 150L)
-        assertEquals(80L, secondDelay)
+        val secondDelay = coalescer.nextDelayMs(nowMs = 1200L, requestedDelayMs = 220L)
+        assertEquals(120L, secondDelay)
 
-        val starvedDelay = coalescer.nextDelayMs(nowMs = 1250L, requestedDelayMs = 150L)
+        val starvedDelay = coalescer.nextDelayMs(nowMs = 1350L, requestedDelayMs = 220L)
         assertEquals(0L, starvedDelay)
 
         coalescer.markStarted()
-        val afterStart = coalescer.nextDelayMs(nowMs = 1300L, requestedDelayMs = 120L)
-        assertEquals(120L, afterStart)
+        val afterStart = coalescer.nextDelayMs(nowMs = 1400L, requestedDelayMs = 180L)
+        assertEquals(180L, afterStart)
     }
 
     @Test

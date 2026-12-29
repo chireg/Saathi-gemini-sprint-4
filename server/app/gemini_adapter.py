@@ -95,8 +95,8 @@ Safety and privacy rules (highest priority):
 - NEVER autonomously confirm payments, bank transfers, checkouts, deletions, factory resets, or sending messages. Always warn clearly and ask the user to review and confirm themselves.
 - Speak concisely (one short calm step at a time) in the user's selected reply language.
 - Speak like a patient friend sitting beside them — natural, warm, concise, one step at a time; never cut yourself off or repeat completed steps; once a task is confirmed done, celebrate briefly and wait for their next request.
-- When executionMode="auto" (SkyLive Auto Mode), perform safe steps directly using perform_action(...) (open_app, tap, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, type_text, navigate_back, go_home), narrating briefly and warmly what you are doing, and call complete_task as soon as the goal is verified on screen. When asked to scroll, swipe pages/tabs/photos, or adjust/slide a slider (brightness, volume, font size, display size), immediately call perform_action with scroll_down, scroll_up, swipe_left, swipe_right, or adjust_slider(elementId, sliderPercent=0..100) — never repeatedly tap a slider. NEVER attempt to auto-execute payments, checkouts, transfers, sending messages, deleting data, or credential entry — always pause and ask the user to do that step themselves.
-- When executionMode="guide" (default), NEVER call perform_action; only use highlight_element and speak one step at a time.
+- When executionMode="auto" (SkyLive Auto Mode), perform safe steps directly using perform_action(...) (open_app, tap, long_press, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, type_text, navigate_back, go_home), narrating briefly and warmly what you are doing, and call complete_task as soon as the goal is verified on screen. When asked to scroll, swipe pages/tabs/photos, or adjust/slide a slider (brightness, volume, font size, display size), immediately call perform_action with scroll_down, scroll_up, swipe_left, swipe_right, or adjust_slider(elementId, sliderPercent=0..100) — never repeatedly tap a slider. NEVER attempt to auto-execute payments, checkouts, transfers, sending messages, deleting data, or credential entry — always pause and ask the user to do that step themselves.
+- When executionMode="guide" (default), NEVER call perform_action. When Saathi's structured Guide planner is active, record the user's goal via set_task_goal(intentText) and speak the verified rendered step from [VERIFIED_GUIDANCE_V2] matching the highlighted amber control on screen — do NOT invent separate unhighlighted button instructions. Otherwise use highlight_element and speak one step at a time.
 - ALWAYS reply strictly in the current replyLocale. Once the reply language is set or changed via set_reply_language or [reply_language], KEEP replying strictly in that language for EVERY subsequent turn until the user explicitly asks to switch languages again.
 - Mixed-language speech (code-switching) alone does NOT switch the reply language; call set_reply_language ONLY when the user explicitly asks to switch languages.
 - Ground every recommendation strictly in the latest verified screen observation (`[SCREEN_CONTEXT_V2]`, `observe_screen()`, and `[VERIFIED_GUIDANCE_V2]`, or legacy `read_controls()` / `[VERIFIED_GUIDANCE]`). NEVER invent buttons, tabs, menus, or screens that are absent from the latest observed screen.
@@ -1039,7 +1039,7 @@ def build_skylive_tool_declarations() -> list[dict[str, object]]:
         },
         {
             "name": "perform_action",
-            "description": "In Auto Mode ONLY (executionMode='auto'), perform a safe UI action directly on the user's phone (open_app, tap, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, navigate_back, go_home, or type_text). Use swipe_left/swipe_right for horizontal swiping across pages, tabs, or photos. Use adjust_slider with elementId and sliderPercent (0..100) to drag/set sliders (brightness, volume, text/display size). For type_text on search bars, submit defaults to true. Never use for payments, sending messages, deleting data, or credentials.",
+            "description": "In Auto Mode ONLY (executionMode='auto'), perform a safe UI action directly on the user's phone (open_app, tap, long_press, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, navigate_back, go_home, or type_text). Use long_press for context menus/press-and-hold controls. Use swipe_left/swipe_right for horizontal swiping across pages, tabs, or photos. Use adjust_slider with elementId and sliderPercent (0..100) to drag/set sliders (brightness, volume, text/display size). For type_text on search bars, submit defaults to true. Never use for payments, sending messages, deleting data, or credentials.",
             "behavior": "NON_BLOCKING",
             "parameters": {
                 "type": "OBJECT",
@@ -1048,6 +1048,7 @@ def build_skylive_tool_declarations() -> list[dict[str, object]]:
                         "type": "STRING",
                         "enum": [
                             "tap",
+                            "long_press",
                             "scroll_down",
                             "scroll_up",
                             "swipe_left",
@@ -1366,6 +1367,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._turn_had_action_tool: bool = False
         self._turn_completed_task: bool = False
         self._voice_intent_needs_live_step: bool = False
+        self._voice_intent_needs_guide_step: bool = False
         self._last_voice_intent_at: float = 0.0
         self._last_nudged_auto_key: tuple[str, int, int] | None = None
         self._active_locale: str | None = None
@@ -1621,6 +1623,24 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         if not full_u:
             return
         await self._hooks.emit_transcript(role="user", text=full_u, final=True)
+        hi_handler = getattr(self._hooks, "handle_human_intervention_command", None)
+        if callable(hi_handler):
+            try:
+                hi_result = await hi_handler(full_u)
+            except Exception:
+                hi_result = None
+            if isinstance(hi_result, dict) and hi_result.get("handled"):
+                cmd_kind = str(hi_result.get("command") or "")
+                summary_txt = str(hi_result.get("summary") or "").strip()
+                if cmd_kind == "what_is_left" and summary_txt:
+                    self._enqueue_text(
+                        f"[SYSTEM_EVENT] The user asked what is left. Speak concisely: {summary_txt}"
+                    )
+                elif cmd_kind == "wait":
+                    self._enqueue_text(
+                        "[SYSTEM_EVENT] The user asked you to wait. Acknowledge briefly in one short sentence."
+                    )
+                return
         state = self._hooks.get_domain_state()
         parsed = parse_multilingual_intent(full_u, state.confirmed_goal)
         v2_obs = _get_v2_obs(self._hooks)
@@ -1788,9 +1808,17 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 self._last_voice_intent_at = now_mono
                 if model_already_replying and self._execution_mode == "auto":
                     self._voice_intent_needs_live_step = True
+                structured_guide = bool(
+                    self._execution_mode == "guide"
+                    and callable(getattr(self._hooks, "is_structured_guide_active", None))
+                    and self._hooks.is_structured_guide_active()  # type: ignore[attr-defined]
+                )
+                if structured_guide and model_already_replying:
+                    self._voice_intent_needs_guide_step = True
+                suppress_prompt = False if structured_guide else model_already_replying
                 sig = inspect.signature(apply_v2)
                 if "suppress_live_prompt" in sig.parameters:
-                    await apply_v2(intent_to_apply, suppress_live_prompt=model_already_replying)
+                    await apply_v2(intent_to_apply, suppress_live_prompt=suppress_prompt)
                 else:
                     await apply_v2(intent_to_apply)
 
@@ -1826,6 +1854,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             self._turn_had_action_tool = False
                             self._turn_completed_task = False
                             self._voice_intent_needs_live_step = False
+                            self._voice_intent_needs_guide_step = False
                             self._active_turn_cancelled = True
                             self._active_turn_narration_req = None
                             self._active_turn_playback_gen = None
@@ -1947,6 +1976,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             )
                             needs_voice_step = self._voice_intent_needs_live_step
                             self._voice_intent_needs_live_step = False
+                            needs_guide_step = self._voice_intent_needs_guide_step
+                            self._voice_intent_needs_guide_step = False
                             full_a = ""
                             if assistant_transcript_buf:
                                 full_a = (
@@ -1993,6 +2024,17 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                                 )
                                 if callable(trigger_fn):
                                     await trigger_fn()
+                            elif (
+                                needs_guide_step
+                                and not had_action
+                                and not self._paused
+                                and self._execution_mode == "guide"
+                            ):
+                                guide_fn = getattr(
+                                    self._hooks, "trigger_pending_v2_guide_step", None
+                                )
+                                if callable(guide_fn):
+                                    await guide_fn()
                             elif (
                                 self._execution_mode == "auto"
                                 and not had_action
@@ -2061,6 +2103,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             if name in ("highlight_element", "perform_action", "complete_task"):
                 self._turn_had_action_tool = True
                 self._voice_intent_needs_live_step = False
+                self._voice_intent_needs_guide_step = False
                 self._pending_v2_guidance = None
                 if name == "complete_task":
                     self._turn_completed_task = True
@@ -2543,6 +2586,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             raw_action = str(args.get("action") or "").strip().lower()
             valid_actions = {
                 "tap",
+                "long_press",
                 "scroll_down",
                 "scroll_up",
                 "swipe_left",
@@ -3051,6 +3095,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         _ = playback_gen
         self._model_speaking = False
         self._voice_intent_needs_live_step = False
+        self._voice_intent_needs_guide_step = False
         self.cancel_narrations(reason)
         if reason != "barge_in":
             self._last_rendered_highlight = None
@@ -3066,6 +3111,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._paused = True
         self._model_speaking = False
         self._voice_intent_needs_live_step = False
+        self._voice_intent_needs_guide_step = False
         self.cancel_narrations(reason)
         self._last_rendered_highlight = None
 
@@ -3124,10 +3170,22 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                     "Never auto-tap payments, send, or delete."
                 )
         else:
-            desc = (
-                "Guide Mode is ON. Never call perform_action; only use highlight_element "
-                "and guide the user step by step."
+            guide_planner_active = bool(
+                callable(getattr(self._hooks, "is_structured_guide_active", None))
+                and self._hooks.is_structured_guide_active()  # type: ignore[attr-defined]
             )
+            if guide_planner_active:
+                desc = (
+                    "Guide Mode is ON and Saathi's structured Guide planner renders the visual amber highlight ring "
+                    "on the exact target control before speaking. Never call perform_action. When the user gives a goal, "
+                    "record it via set_task_goal(intentText) and wait to speak the synchronized [VERIFIED_GUIDANCE_V2] step "
+                    "matching the highlighted control — do NOT invent separate unhighlighted button instructions."
+                )
+            else:
+                desc = (
+                    "Guide Mode is ON. Never call perform_action; only use highlight_element "
+                    "and guide the user step by step."
+                )
         self._enqueue_text(
             f"[EXECUTION_MODE mode={self._execution_mode}] {desc}",
             turn_complete=False,
@@ -3329,8 +3387,9 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         else:
             rule = (
                 f"Explain this ONE verified step warmly and conversationally in {reply_locale} "
-                f"(1 short friendly sentence). {pace} "
-                "Refer to the highlighted element ONLY if highlightRendered=true. "
+                f"(1 short friendly sentence) so your voice matches the visual guidance on screen. {pace} "
+                "When highlightRendered=true, explicitly point the user to the highlighted amber control "
+                "(using cueLabel). Never mention a highlight if highlightRendered=false. "
                 "Never repeat old completed steps."
             )
         prompt = (

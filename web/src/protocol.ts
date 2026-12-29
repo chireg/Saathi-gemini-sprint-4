@@ -820,6 +820,7 @@ export interface VoiceConfigMessage {
 export type ExecutionMode = "guide" | "auto";
 export type ActionKind =
   | "tap"
+  | "long_press"
   | "scroll_down"
   | "scroll_up"
   | "swipe_left"

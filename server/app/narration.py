@@ -18,6 +18,7 @@ import uuid
 
 class NarrationCategory(str, Enum):
     INITIAL_ACK = "INITIAL_ACK"
+    MILESTONE_UPDATE = "MILESTONE_UPDATE"
     PROGRESS_UPDATE = "PROGRESS_UPDATE"
     CLARIFICATION = "CLARIFICATION"
     HUMAN_INTERVENTION = "HUMAN_INTERVENTION"
@@ -56,6 +57,7 @@ REPLACEABLE_CATEGORIES: frozenset[NarrationCategory] = frozenset(
         NarrationCategory.PROGRESS_UPDATE,
         NarrationCategory.GUIDE_STEP,
         NarrationCategory.INITIAL_ACK,
+        NarrationCategory.MILESTONE_UPDATE,
     }
 )
 
@@ -63,6 +65,7 @@ ROUTINE_AUTO_ACTIONS: frozenset[str] = frozenset(
     {
         "open_app",
         "tap",
+        "long_press",
         "scroll_down",
         "scroll_up",
         "swipe_left",
@@ -161,6 +164,58 @@ class NarrationCoordinator:
     def record_routine_suppressed(self, count: int = 1) -> None:
         if count > 0:
             self.routine_narrations_suppressed += count
+
+    def build_milestone_narration(
+        self,
+        action: str,
+        *,
+        app_name: str | None = None,
+        text: str | None = None,
+        target_label: str | None = None,
+        cue_label: str | None = None,
+        prev_milestone_group: str | None = None,
+    ) -> tuple[str | None, str | None]:
+        """Prepare concise milestone narration during planning while grouping low-level gestures."""
+        norm = (action or "").strip().lower()
+        lbl = (target_label or cue_label or "").strip()
+        lbl_low = lbl.lower()
+
+        if norm == "open_app" and app_name and app_name.strip():
+            clean_app = app_name.strip()[:48]
+            group = f"open_app:{clean_app.lower()}"
+            if prev_milestone_group == group:
+                return None, group
+            return f"Opening {clean_app}.", group
+
+        if norm == "type_text" and text and text.strip():
+            clean_text = text.strip()[:48]
+            group = f"type:{clean_text.lower()}"
+            if prev_milestone_group == group:
+                return None, group
+            if any(k in lbl_low for k in ("start", "origin", "pickup", "from")):
+                return f"Setting starting point to {clean_text}.", group
+            return f"Looking for {clean_text}.", group
+
+        if norm == "tap":
+            if "walk" in lbl_low:
+                group = "milestone:mode_walk"
+                return (None, group) if prev_milestone_group == group else ("Selecting walking directions.", group)
+            if "driv" in lbl_low:
+                group = "milestone:mode_drive"
+                return (None, group) if prev_milestone_group == group else ("Selecting driving directions.", group)
+            if any(k in lbl_low for k in ("transit", "bus", "metro")):
+                group = "milestone:mode_transit"
+                return (None, group) if prev_milestone_group == group else ("Selecting transit directions.", group)
+            if "direction" in lbl_low:
+                group = "milestone:directions"
+                return (None, group) if prev_milestone_group == group else ("Opening directions.", group)
+            if any(k in lbl_low for k in ("start location", "your location", "origin")):
+                group = "milestone:origin"
+                return (None, group) if prev_milestone_group == group else ("Changing your starting location.", group)
+            return None, prev_milestone_group
+
+        # Rapid low-level gestures (scroll, swipe, slider, back, home, long_press) stay grouped/silent.
+        return None, prev_milestone_group
 
     def is_still_relevant(
         self, req: NarrationRequest, live_state: NarrationLiveState
@@ -548,3 +603,76 @@ class PipelineLatencyTracker:
 
     def summary(self) -> dict[str, dict[str, float | int]]:
         return {name: self._stats(self._samples[name]) for name in self.METRIC_NAMES}
+
+
+class HumanCommandKind(str, Enum):
+    STOP = "stop"
+    WAIT = "wait"
+    CONTINUE = "continue"
+    TAKE_OVER = "take_over"
+    WHAT_IS_LEFT = "what_is_left"
+    CORRECTION = "correction"
+    SHOW_ME = "show_me"
+    DO_IT_FOR_ME = "do_it_for_me"
+
+
+@dataclass(frozen=True)
+class ParsedHumanCommand:
+    kind: HumanCommandKind
+    raw_text: str
+
+
+_HI_SHOW_ME_RE = re.compile(
+    r"\b(?:show\s+me\s+instead|guide\s+me\s+instead|just\s+show\s+me)\b", re.IGNORECASE
+)
+_HI_DO_IT_FOR_ME_RE = re.compile(
+    r"\b(?:do\s+it\s+for\s+me|you\s+do\s+it|switch\s+to\s+auto(?:\s+mode)?)\b", re.IGNORECASE
+)
+_HI_WHAT_LEFT_RE = re.compile(
+    r"\b(?:what(?:'s|\s+is)\s+(?:left|remaining)|how\s+many\s+steps?\s+left|what\s+else\s+is\s+left)\b",
+    re.IGNORECASE,
+)
+_HI_TAKE_OVER_RE = re.compile(
+    r"\b(?:i(?:'ll|\s+will)\s+do\s+(?:this|it)|let\s+me\s+do\s+(?:this|it)|take\s+over|my\s+turn)\b",
+    re.IGNORECASE,
+)
+_HI_STOP_RE = re.compile(
+    r"^\s*(?:stop|cancel|end\s+(?:session|guidance)|quit|stop\s+(?:auto|now|please))\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_HI_WAIT_RE = re.compile(
+    r"^\s*(?:wait|hold\s+on|pause|one\s+second|just\s+a\s+moment|wait\s+a\s+second)(?:\s+please)?\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_HI_CONTINUE_RE = re.compile(
+    r"^\s*(?:continue|resume|go\s+ahead|keep\s+going|carry\s+on)(?:\s+please)?\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_HI_CORRECTION_RE = re.compile(
+    r"\b(?:actually[,\s]+(?:change|make|use|set|go)|change\s+(?:it|that|the\s+(?:starting\s+(?:location|point)|origin|destination|mode|time))\s+to|instead\s+(?:use|go\s+to|search|select))\b",
+    re.IGNORECASE,
+)
+
+
+def parse_human_intervention_command(text: str) -> ParsedHumanCommand | None:
+    """Recognize the 8 universal human-intervention commands without false positives."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    if _HI_SHOW_ME_RE.search(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.SHOW_ME, cleaned)
+    if _HI_DO_IT_FOR_ME_RE.search(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.DO_IT_FOR_ME, cleaned)
+    if _HI_WHAT_LEFT_RE.search(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.WHAT_IS_LEFT, cleaned)
+    if _HI_TAKE_OVER_RE.search(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.TAKE_OVER, cleaned)
+    if _HI_STOP_RE.match(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.STOP, cleaned)
+    if _HI_WAIT_RE.match(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.WAIT, cleaned)
+    if _HI_CONTINUE_RE.match(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.CONTINUE, cleaned)
+    if _HI_CORRECTION_RE.search(cleaned):
+        return ParsedHumanCommand(HumanCommandKind.CORRECTION, cleaned)
+    return None

@@ -470,7 +470,7 @@ class SaathiAccessibilityService : AccessibilityService() {
             SaathiSessionState.lastSnapshotHash = null
             nullRootRetryCount = 0
             overlayManager?.clearHighlight()
-            scheduleInspection(delayMs = 50L)
+            scheduleInspection(delayMs = 180L)
             return
         }
 
@@ -485,16 +485,15 @@ class SaathiAccessibilityService : AccessibilityService() {
             overlayManager?.clearHighlight()
         }
 
-        val isAuto = SaathiSessionState.executionMode.value == ExecutionMode.AUTO
         val delayMs = when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (isAuto) 50L else 70L
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> 180L
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            AccessibilityEvent.TYPE_VIEW_SELECTED -> if (isAuto) 75L else 100L
+            AccessibilityEvent.TYPE_VIEW_SELECTED -> 220L
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> if (isAuto) 110L else 150L
-            else -> if (isAuto) 110L else 150L
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> 300L
+            else -> 300L
         }
         scheduleInspection(delayMs = delayMs)
     }
@@ -739,6 +738,7 @@ class SaathiAccessibilityService : AccessibilityService() {
             )
             val accepted = SaathiSessionState.screenRepository.publish(snapshot)
             if (accepted) {
+                val prevUniversal = SaathiSessionState.latestUniversalExtraction
                 SaathiSessionState.lastObservedUniversalHash = universalResult.semanticHash
                 SaathiSessionState.lastUniversalLayoutHash = layoutHash
                 SaathiSessionState.screenRev.set(candidateRev)
@@ -753,7 +753,34 @@ class SaathiAccessibilityService : AccessibilityService() {
                     return
                 }
 
-                overlayManager?.clearHighlight()
+                val activeId = overlayManager?.activeControlId()
+                val keepHighlightOnCosmeticTick = if (
+                    activeId != null &&
+                    !rootPkg.isNullOrBlank() &&
+                    rootPkg == lastObservedPackage &&
+                    prevUniversal != null &&
+                    prevUniversal.observation.appPackage == rootPkg
+                ) {
+                    val prevEl = prevUniversal.observation.elements.firstOrNull { it.id == activeId }
+                    val newEl = universalResult.observation.elements.firstOrNull { it.id == activeId }
+                    prevEl != null &&
+                        newEl != null &&
+                        newEl.visible &&
+                        newEl.enabled &&
+                        !newEl.sensitiveRedacted &&
+                        prevEl.role == newEl.role &&
+                        prevEl.text == newEl.text &&
+                        prevEl.contentDescription == newEl.contentDescription &&
+                        prevEl.checked == newEl.checked &&
+                        prevEl.selected == newEl.selected
+                } else {
+                    false
+                }
+                if (keepHighlightOnCosmeticTick) {
+                    overlayManager?.updateActiveHighlightRevision(candidateRev, universalResult)
+                } else {
+                    overlayManager?.clearHighlight()
+                }
 
                 if (SaathiSessionState.sessionPhase.value == SessionPhase.CONNECTED ||
                     SaathiSessionState.sessionPhase.value == SessionPhase.WAITING_FOR_USER
@@ -950,6 +977,7 @@ class SaathiAccessibilityService : AccessibilityService() {
         val shortLabel = when (actionMsg.action) {
             ActionKind.OPEN_APP -> "Opening ${allowed.label}"
             ActionKind.TAP -> "Tapping ${allowed.label}"
+            ActionKind.LONG_PRESS -> "Holding ${allowed.label}"
             ActionKind.ADJUST_SLIDER -> "Adjusting ${allowed.label}"
             ActionKind.TYPE_TEXT -> "Typing…"
             ActionKind.SCROLL_DOWN, ActionKind.SCROLL_UP -> "Scrolling…"
@@ -1228,6 +1256,44 @@ class SaathiAccessibilityService : AccessibilityService() {
                     }
                     emitActionResult(tapOk, tapReason)
                     if (tapOk) needsPostActionInspect = true
+                }
+                ActionKind.LONG_PRESS -> {
+                    val bounds = allowed.bounds
+                    if (bounds == null || actionMsg.targetElementId == null) {
+                        emitActionResult(false, "missing_bounds")
+                        return
+                    }
+                    overlayManager?.showHighlight(
+                        HighlightMessage(
+                            requestId = "auto_${actionMsg.requestId}",
+                            controlId = actionMsg.targetElementId,
+                            screenRev = currentRev,
+                            goalRev = actionMsg.goalRev,
+                            guidanceRev = actionMsg.guidanceRev,
+                            cueLabel = actionMsg.cueLabel.ifBlank { "Hold ${allowed.label}" },
+                        ),
+                        SaathiSessionState.latestUniversalExtraction,
+                        SaathiSessionState.latestExtraction,
+                    )
+                    delay(100L)
+                    if (!revalidateBeforeDispatch(bounds)) {
+                        overlayManager?.clearHighlightSync()
+                        emitActionResult(false, "cancelled_during_preview")
+                        return
+                    }
+                    val cx = edgeSafeTapX(bounds, vw)
+                    val cy = (bounds.top + bounds.bottom) / 2f
+                    val (holdOk, holdReason) = withOverlayPassThrough {
+                        dispatchTapGesture(
+                            x = cx,
+                            y = cy,
+                            viewportWidth = vw,
+                            viewportHeight = vh,
+                            durationMs = 650L,
+                        )
+                    }
+                    emitActionResult(holdOk, if (holdOk) null else holdReason ?: "long_press_failed")
+                    if (holdOk) needsPostActionInspect = true
                 }
                 ActionKind.TYPE_TEXT -> {
                     val bounds = allowed.bounds
@@ -1592,18 +1658,19 @@ class SaathiAccessibilityService : AccessibilityService() {
         y: Float,
         viewportWidth: Int,
         viewportHeight: Int,
+        durationMs: Long = 60L,
     ): Pair<Boolean, String?> {
         if (!hasGestureCapability()) return false to "gesture_capability_missing"
         val maxX = (viewportWidth - 1).coerceAtLeast(1).toFloat()
         val maxY = (viewportHeight - 1).coerceAtLeast(1).toFloat()
         val safeX = x.coerceIn(1f, maxX)
         val safeY = y.coerceIn(1f, maxY)
-        val result = withTimeoutOrNull(2500L) {
+        val result = withTimeoutOrNull((durationMs + 2500L).coerceAtLeast(2500L)) {
             suspendCancellableCoroutine<Pair<Boolean, String?>> { cont ->
                 val path = Path().apply {
                     moveTo(safeX, safeY)
                 }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(40L, 1200L))
                 val gesture = GestureDescription.Builder().addStroke(stroke).build()
                 val accepted = try {
                     dispatchGesture(

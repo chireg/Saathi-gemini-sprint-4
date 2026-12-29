@@ -74,7 +74,7 @@ class DeploymentCandidateGuardTest {
     @Test
     fun guideModeBlocksAllTenActionKinds() {
         val allKinds = ActionKind.entries
-        assertEquals(10, allKinds.size)
+        assertEquals(11, allKinds.size)
 
         val elementBounds = LocalBounds(100, 400, 980, 560)
         val snap = makeSnapshot(
@@ -96,7 +96,7 @@ class DeploymentCandidateGuardTest {
                 requestId = "guide_${kind.name.lowercase()}",
                 action = kind,
                 targetElementId = when (kind) {
-                    ActionKind.TAP, ActionKind.TYPE_TEXT, ActionKind.ADJUST_SLIDER -> "el_target"
+                    ActionKind.TAP, ActionKind.LONG_PRESS, ActionKind.TYPE_TEXT, ActionKind.ADJUST_SLIDER -> "el_target"
                     else -> null
                 },
                 appName = if (kind == ActionKind.OPEN_APP) "Settings" else null,

@@ -621,6 +621,7 @@ class VoiceConfigMessage(StrictModel):
 ExecutionMode = Literal["guide", "auto"]
 ActionKind = Literal[
     "tap",
+    "long_press",
     "scroll_down",
     "scroll_up",
     "swipe_left",

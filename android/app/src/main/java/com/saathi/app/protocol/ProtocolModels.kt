@@ -841,6 +841,9 @@ enum class ActionKind {
     @SerialName("tap")
     TAP,
 
+    @SerialName("long_press")
+    LONG_PRESS,
+
     @SerialName("scroll_down")
     SCROLL_DOWN,
 

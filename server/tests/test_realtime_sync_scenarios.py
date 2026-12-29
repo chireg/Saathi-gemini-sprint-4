@@ -28,6 +28,7 @@ from app.narration import (
 )
 from app.protocol import (
     ExecutionModeMessage,
+    HighlightResultMessage,
     InterruptMessage,
     PrivacyStateMessage,
     RepeatMessage,
@@ -876,3 +877,281 @@ async def test_19_guide_me_inactivity_checkin() -> None:
         )
     )
     await ctrl.close()
+
+
+class _StubGuidePlanner:
+    def __init__(self, steps_by_ver: dict[int, AutoPlanStep]) -> None:
+        self._steps = steps_by_ver
+        self.calls: list[int] = []
+
+    def plan_guide_step(self, *, obs, goal, locale, action_history, subgoals_done, remaining_subgoals, loop_warning=None):
+        self.calls.append(obs.screenVersion)
+        return self._steps[obs.screenVersion]
+
+
+@pytest.mark.asyncio
+async def test_20_structured_guide_rendered_first_visual_and_audio_sync() -> None:
+    """Guide Mode bypasses adaptive L0 routing and always ACKs highlight BEFORE calling on_v2_guidance."""
+    event_order: list[str] = []
+    sent: list[dict[str, object]] = []
+    adapter = _RecordingLiveAdapter()
+    orig_on_v2_guidance = adapter.on_v2_guidance
+
+    async def _recording_guidance(*args, **kwargs):
+        event_order.append("audio_guidance")
+        return await orig_on_v2_guidance(*args, **kwargs)
+
+    adapter.on_v2_guidance = _recording_guidance  # type: ignore[method-assign]
+
+    planner = _StubGuidePlanner(
+        {
+            1: AutoPlanStep(
+                action="tap",
+                target_element_id="el_search",
+                cue_label="Tap Search",
+                spoken_narration="Tap the highlighted Search bar at the top.",
+                remaining_subgoals=["Enter destination"],
+            )
+        }
+    )
+
+    async def send_json(payload: dict[str, object]) -> None:
+        sent.append(payload)
+        if payload.get("type") == "highlight":
+            event_order.append("highlight_sent")
+            await ctrl._handle_highlight_result(
+                HighlightResultMessage(
+                    requestId=str(payload["requestId"]),
+                    controlId=str(payload["controlId"]),
+                    screenRev=int(payload["screenRev"]),
+                    goalRev=int(payload["goalRev"]),
+                    guidanceRev=int(payload["guidanceRev"]),
+                    rendered=True,
+                )
+            )
+            event_order.append("highlight_rendered_ack")
+
+    async def send_bytes(_: bytes) -> None:
+        pass
+
+    ctrl = SessionController(
+        settings=_settings(),
+        send_json=send_json,
+        send_bytes=send_bytes,
+        adapter=adapter,
+        auto_planner=planner,
+    )
+    ctrl.execution_mode = "guide"
+    obs = _obs(
+        app_package="com.android.chrome",
+        app_label="Chrome",
+        screen_version=1,
+        elements=[
+            UiElement(id="el_search", text="Search or type URL", role="text_field", clickable=True, enabled=True, visible=True)
+        ],
+    )
+    await ctrl._handle_screen_observation(obs)
+    await ctrl._handle_task_intent(TaskIntentMessage(intentText="Search weather", screenVersion=1))
+
+    assert planner.calls == [1]
+    assert event_order == ["highlight_sent", "highlight_rendered_ack", "audio_guidance"]
+    guidance_frames = [m for m in sent if m.get("type") == "agent_guidance"]
+    assert len(guidance_frames) == 1
+    assert guidance_frames[0]["highlightRendered"] is True
+    assert guidance_frames[0]["routingLevel"] == 1
+    await ctrl.close()
+
+
+@pytest.mark.asyncio
+async def test_21_guide_stale_highlight_replans_without_obsolete_audio() -> None:
+    """When screen advances before highlight renders in Guide Mode, no obsolete audio fires and planner replans."""
+    sent: list[dict[str, object]] = []
+    adapter = _RecordingLiveAdapter()
+    planner = _StubGuidePlanner(
+        {
+            1: AutoPlanStep(
+                action="tap",
+                target_element_id="el_old",
+                cue_label="Tap Old",
+                spoken_narration="Tap the old button.",
+            ),
+            2: AutoPlanStep(
+                action="tap",
+                target_element_id="el_new",
+                cue_label="Tap New",
+                spoken_narration="Tap the new highlighted button.",
+            ),
+        }
+    )
+
+    obs2 = _obs(
+        app_package="com.android.chrome",
+        app_label="Chrome",
+        screen_version=2,
+        elements=[
+            UiElement(id="el_new", text="Continue", role="button", clickable=True, enabled=True, visible=True)
+        ],
+    )
+
+    async def send_json(payload: dict[str, object]) -> None:
+        sent.append(payload)
+        if payload.get("type") == "highlight":
+            if payload["controlId"] == "el_old":
+                # Simulate screen changing while v1 highlight is in flight.
+                ctrl.latest_v2_obs = obs2
+                await ctrl._handle_highlight_result(
+                    HighlightResultMessage(
+                        requestId=str(payload["requestId"]),
+                        controlId=str(payload["controlId"]),
+                        screenRev=int(payload["screenRev"]),
+                        goalRev=int(payload["goalRev"]),
+                        guidanceRev=int(payload["guidanceRev"]),
+                        rendered=False,
+                        reason="stale_screen_version",
+                    )
+                )
+            else:
+                await ctrl._handle_highlight_result(
+                    HighlightResultMessage(
+                        requestId=str(payload["requestId"]),
+                        controlId=str(payload["controlId"]),
+                        screenRev=int(payload["screenRev"]),
+                        goalRev=int(payload["goalRev"]),
+                        guidanceRev=int(payload["guidanceRev"]),
+                        rendered=True,
+                    )
+                )
+
+    async def send_bytes(_: bytes) -> None:
+        pass
+
+    ctrl = SessionController(
+        settings=_settings(),
+        send_json=send_json,
+        send_bytes=send_bytes,
+        adapter=adapter,
+        auto_planner=planner,
+    )
+    ctrl.execution_mode = "guide"
+    obs1 = _obs(
+        app_package="com.android.chrome",
+        app_label="Chrome",
+        screen_version=1,
+        elements=[
+            UiElement(id="el_old", text="Next", role="button", clickable=True, enabled=True, visible=True)
+        ],
+    )
+    await ctrl._handle_screen_observation(obs1)
+    await ctrl._handle_task_intent(TaskIntentMessage(intentText="Continue forward", screenVersion=1))
+
+    assert planner.calls == [1, 2]
+    assert len(adapter.guidance_spoken) == 1
+    assert "new highlighted button" in adapter.guidance_spoken[0].lower()
+    assert "old" not in adapter.guidance_spoken[0].lower()
+    await ctrl.close()
+
+
+@pytest.mark.asyncio
+async def test_22_cosmetic_same_app_dom_tick_preserves_guide_highlight_and_audio() -> None:
+    """Cosmetic same-app DOM churn keeps active Guide highlight and does NOT cancel narration."""
+    sent: list[dict[str, object]] = []
+    adapter = _RecordingLiveAdapter()
+    planner = _StubGuidePlanner(
+        {
+            1: AutoPlanStep(
+                action="tap",
+                target_element_id="el_search",
+                cue_label="Tap Search",
+                spoken_narration="Tap Search at the top.",
+            )
+        }
+    )
+
+    async def send_json(payload: dict[str, object]) -> None:
+        sent.append(payload)
+        if payload.get("type") == "highlight":
+            await ctrl._handle_highlight_result(
+                HighlightResultMessage(
+                    requestId=str(payload["requestId"]),
+                    controlId=str(payload["controlId"]),
+                    screenRev=int(payload["screenRev"]),
+                    goalRev=int(payload["goalRev"]),
+                    guidanceRev=int(payload["guidanceRev"]),
+                    rendered=True,
+                )
+            )
+
+    async def send_bytes(_: bytes) -> None:
+        pass
+
+    ctrl = SessionController(
+        settings=_settings(),
+        send_json=send_json,
+        send_bytes=send_bytes,
+        adapter=adapter,
+        auto_planner=planner,
+    )
+    ctrl.execution_mode = "guide"
+    obs1 = _obs(
+        app_package="com.android.chrome",
+        app_label="Chrome",
+        screen_version=1,
+        elements=[
+            UiElement(id="el_search", text="Search", role="text_field", clickable=True, enabled=True, visible=True)
+        ],
+    )
+    await ctrl._handle_screen_observation(obs1)
+    await ctrl._handle_task_intent(TaskIntentMessage(intentText="Search news", screenVersion=1))
+
+    clears_before = len([m for m in sent if m.get("type") == "clear_highlight"])
+    cancels_before = len(adapter.cancelled)
+
+    # Same Chrome app emits a cosmetic DOM tick adding an unrelated banner element.
+    obs2 = _obs(
+        app_package="com.android.chrome",
+        app_label="Chrome",
+        screen_version=2,
+        elements=[
+            UiElement(id="el_search", text="Search", role="text_field", clickable=True, enabled=True, visible=True),
+            UiElement(id="el_banner", text="Loading article...", role="other", clickable=False, enabled=True, visible=True),
+        ],
+    )
+    await ctrl._handle_screen_observation(obs2)
+
+    assert len([m for m in sent if m.get("type") == "clear_highlight"]) == clears_before
+    assert len(adapter.cancelled) == cancels_before
+    assert planner.calls == [1]
+    await ctrl.close()
+
+
+@pytest.mark.asyncio
+async def test_23_guide_voice_intent_while_model_replying_still_highlights() -> None:
+    """Voice intent in structured Guide Mode never passes suppress_live_prompt=True while model is speaking."""
+    adapter = GeminiLiveAdapter(api_key="AIzaSyDUMMY", model_id="gemini-4-live", tool_profile="generic_v2")
+    adapter._execution_mode = "guide"
+    captured: list[dict[str, object]] = []
+
+    class _FakeHooks:
+        def get_domain_state(self):
+            from app.domain import SaathiDomainState
+            return SaathiDomainState()
+
+        def get_v2_observation(self):
+            return _obs(app_package="com.android.chrome", screen_version=1, elements=[])
+
+        def is_structured_guide_active(self) -> bool:
+            return True
+
+        async def emit_transcript(self, *, role: str, text: str, final: bool = True) -> None:
+            _ = (role, text, final)
+
+        async def apply_v2_intent(self, intent_text: str, locale: str | None = None, *, suppress_live_prompt: bool = False):
+            captured.append({"intent": intent_text, "suppress_live_prompt": suppress_live_prompt})
+            return {"accepted": True}
+
+    adapter._hooks = _FakeHooks()  # type: ignore[assignment]
+    await adapter._flush_user_transcript(["Help me search weather"], model_already_replying=True)
+
+    assert len(captured) == 1
+    assert captured[0]["suppress_live_prompt"] is False
+    assert adapter._voice_intent_needs_guide_step is True

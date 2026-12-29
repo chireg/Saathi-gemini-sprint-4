@@ -92,6 +92,18 @@ class Settings(BaseSettings):
     max_audio_bytes: int = Field(default=65_536, ge=1024, le=262_144)
     highlight_timeout_seconds: float = Field(default=1.5, ge=0.05, le=10.0)
     guide_inactivity_seconds: float = Field(default=18.0, ge=0.05, le=120.0)
+    enable_task_state_manager: bool = Field(
+        default=True, alias="SAATHI_ENABLE_TASK_STATE_MANAGER"
+    )
+    enable_milestone_narration: bool = Field(
+        default=True, alias="SAATHI_ENABLE_MILESTONE_NARRATION"
+    )
+    enable_shared_target_resolver: bool = Field(
+        default=True, alias="SAATHI_ENABLE_SHARED_TARGET_RESOLVER"
+    )
+    enable_human_intervention_commands: bool = Field(
+        default=True, alias="SAATHI_ENABLE_HUMAN_INTERVENTION_COMMANDS"
+    )
     queue_maxsize: int = Field(default=64, ge=4, le=1024)
     audio_queue_maxsize: int = Field(default=32, ge=4, le=256)
     host: str = Field(default="0.0.0.0")
@@ -262,6 +274,10 @@ class Settings(BaseSettings):
             "perUserRateLimitPerMin": self.per_user_rate_limit_per_min,
             "maxConcurrentSessions": self.max_concurrent_sessions,
             "maxLiveSessionsPerDay": self.max_live_sessions_per_day,
+            "enableTaskStateManager": self.enable_task_state_manager,
+            "enableMilestoneNarration": self.enable_milestone_narration,
+            "enableSharedTargetResolver": self.enable_shared_target_resolver,
+            "enableHumanInterventionCommands": self.enable_human_intervention_commands,
         }
 
 

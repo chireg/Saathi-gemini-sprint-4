@@ -36,6 +36,8 @@ import com.saathi.app.MainActivity
 import com.saathi.app.R
 import com.saathi.app.accessibility.ExtractionResult
 import com.saathi.app.accessibility.LocalBounds
+import com.saathi.app.accessibility.SharedTargetResolver
+import com.saathi.app.accessibility.SharedTargetResult
 import com.saathi.app.accessibility.UniversalExtractionResult
 import com.saathi.app.protocol.ALLOWED_CLOCK_PACKAGE_SET
 import com.saathi.app.protocol.ExecutionMode
@@ -92,29 +94,31 @@ object HighlightTargetResolver {
             return TargetResolution.Rejected("stale_guidance_rev")
         }
 
-        // Check universalSnapshot FIRST (works for ANY foreground app).
-        if (universalSnapshot != null) {
-            if (universalSnapshot.privacyVerdict.isBlocked) {
-                return TargetResolution.Rejected("privacy_restricted")
-            }
-            if (!universalSnapshot.isIgnoredSystemOverlay) {
-                val el = universalSnapshot.observation.elements
-                    .firstOrNull { it.id == highlight.controlId }
-                if (el != null) {
-                    if (!el.visible) return TargetResolution.Rejected("control_not_visible")
-                    if (!el.enabled) return TargetResolution.Rejected("control_disabled")
-                    val bounds = universalSnapshot.localBoundsMap[highlight.controlId]
-                        ?: return TargetResolution.Rejected("missing_bounds")
-                    if (!bounds.isNonEmpty) return TargetResolution.Rejected("empty_bounds")
-                    val intersects = bounds.right > displayLeft &&
-                        bounds.left < displayRight &&
-                        bounds.bottom > displayTop &&
-                        bounds.top < displayBottom
-                    if (!intersects) return TargetResolution.Rejected("bounds_offscreen")
+        // Check universalSnapshot FIRST (works for ANY foreground app) via SharedTargetResolver.
+        if (universalSnapshot != null && !universalSnapshot.isIgnoredSystemOverlay) {
+            val shared = SharedTargetResolver.resolve(
+                universalSnapshot = universalSnapshot,
+                elementId = highlight.controlId,
+                requestedScreenRev = highlight.screenRev,
+                currentScreenRev = currentScreenRev,
+                displayLeft = displayLeft,
+                displayTop = displayTop,
+                displayRight = displayRight,
+                displayBottom = displayBottom,
+                rejectRedacted = false,
+            )
+            when (shared) {
+                is SharedTargetResult.Resolved -> {
+                    val el = shared.element
                     val label = el.text?.takeIf { it.isNotBlank() }
                         ?: el.contentDescription?.takeIf { it.isNotBlank() }
                         ?: highlight.cueLabel
-                    return TargetResolution.Found(bounds = bounds, label = label)
+                    return TargetResolution.Found(bounds = shared.bounds, label = label)
+                }
+                is SharedTargetResult.Rejected -> {
+                    if (shared.reason != "control_not_found") {
+                        return TargetResolution.Rejected(shared.reason)
+                    }
                 }
             }
         }
@@ -316,6 +320,44 @@ class HighlightOverlayManager(
         }
     }
 
+    fun activeControlId(): String? = activeHighlightMessage?.controlId
+
+    /**
+     * Keeps the active amber highlight ring rendered across cosmetic same-app DOM updates
+     * when the target control is still visible, enabled, and unchanged in state.
+     */
+    fun updateActiveHighlightRevision(
+        newScreenRev: Int,
+        updatedExtraction: UniversalExtractionResult,
+    ) {
+        mainHandler.post {
+            val current = activeHighlightMessage ?: return@post
+            if (!ringAdded) return@post
+            val el = updatedExtraction.observation.elements
+                .firstOrNull { it.id == current.controlId }
+            if (el == null || !el.visible || !el.enabled) {
+                clearHighlightInternal()
+                return@post
+            }
+            val updatedMsg = current.copy(screenRev = newScreenRev)
+            val newBounds = updatedExtraction.localBoundsMap[current.controlId]
+            activeHighlightMessage = updatedMsg
+            if (newBounds != null && newBounds.isNonEmpty && newBounds != activeHighlightBounds) {
+                activeHighlightBounds = newBounds
+                val view = ringView ?: return@post
+                val displayRect = currentUsableScreenRect()
+                val cue = formatCueBadge(updatedMsg.cueLabel.ifBlank { el.text ?: el.contentDescription.orEmpty() })
+                val params = configureHighlightView(view, newBounds, cue, displayRect)
+                try {
+                    windowManager.updateViewLayout(view, params)
+                    repositionAssistantClearOfTarget(animated = !isReducedMotion())
+                } catch (_: RuntimeException) {
+                    clearHighlightInternal()
+                }
+            }
+        }
+    }
+
     /**
      * Temporarily toggles `FLAG_NOT_TOUCHABLE` on Saathi's floating overlay window so
      * injected `AccessibilityService.dispatchGesture` strokes never hit or get cancelled
@@ -451,6 +493,10 @@ class HighlightOverlayManager(
         if (trimmed.isEmpty()) return context.getString(R.string.cue_tap_here)
         if (trimmed.startsWith("Tap ", ignoreCase = true) ||
             trimmed.equals("Tap", ignoreCase = true) ||
+            trimmed.startsWith("Hold ", ignoreCase = true) ||
+            trimmed.startsWith("Long press", ignoreCase = true) ||
+            trimmed.startsWith("Slide ", ignoreCase = true) ||
+            trimmed.startsWith("Swipe ", ignoreCase = true) ||
             trimmed.startsWith("Open ", ignoreCase = true) ||
             trimmed.startsWith("Press ", ignoreCase = true) ||
             trimmed.startsWith("Scroll", ignoreCase = true) ||

@@ -279,6 +279,7 @@ object AutoActionSafetyGuard {
             }
 
             ActionKind.TAP,
+            ActionKind.LONG_PRESS,
             ActionKind.TYPE_TEXT,
             ActionKind.ADJUST_SLIDER -> {
                 val targetId = actionMsg.targetElementId
@@ -289,14 +290,6 @@ object AutoActionSafetyGuard {
                 ) {
                     return ActionValidation.Blocked("invalid_slider_percent")
                 }
-                if (universalSnapshot == null) {
-                    return ActionValidation.Blocked("no_observation")
-                }
-                if (actionMsg.screenVersion != currentScreenRev ||
-                    universalSnapshot.observation.screenVersion != currentScreenRev
-                ) {
-                    return ActionValidation.Blocked("stale_screen_rev")
-                }
                 if (actionMsg.action == ActionKind.TYPE_TEXT) {
                     val text = actionMsg.text?.trim().orEmpty()
                     if (text.isEmpty()) return ActionValidation.Blocked("missing_text")
@@ -304,29 +297,34 @@ object AutoActionSafetyGuard {
                         return ActionValidation.Blocked("sensitive_text_blocked")
                     }
                 }
-                val el = universalSnapshot.observation.elements.firstOrNull { it.id == targetId }
-                    ?: return ActionValidation.Blocked("element_not_found")
-                if (!el.visible) return ActionValidation.Blocked("control_not_visible")
-                if (!el.enabled) return ActionValidation.Blocked("control_disabled")
-                if (el.sensitiveRedacted) return ActionValidation.Blocked("privacy_blocked")
+                val resolved = SharedTargetResolver.resolve(
+                    universalSnapshot = universalSnapshot,
+                    elementId = targetId,
+                    requestedScreenRev = actionMsg.screenVersion,
+                    currentScreenRev = currentScreenRev,
+                    displayLeft = displayLeft,
+                    displayTop = displayTop,
+                    displayRight = displayRight,
+                    displayBottom = displayBottom,
+                    notFoundReason = "element_not_found",
+                    notVisibleReason = "control_not_visible",
+                    disabledReason = "control_disabled",
+                )
+                if (resolved is SharedTargetResult.Rejected) {
+                    return ActionValidation.Blocked(resolved.reason)
+                }
+                val found = resolved as SharedTargetResult.Resolved
+                val el = found.element
                 if (isCautionLabel(el.text) ||
                     isCautionLabel(el.contentDescription) ||
                     isCautionResourceId(el.resourceId)
                 ) {
                     return ActionValidation.Blocked("caution_confirmation_required")
                 }
-                val bounds = universalSnapshot.localBoundsMap[targetId]
-                    ?: return ActionValidation.Blocked("missing_bounds")
-                if (!bounds.isNonEmpty) return ActionValidation.Blocked("empty_bounds")
-                val intersects = bounds.right > displayLeft &&
-                    bounds.left < displayRight &&
-                    bounds.bottom > displayTop &&
-                    bounds.top < displayBottom
-                if (!intersects) return ActionValidation.Blocked("bounds_offscreen")
                 val label = el.text?.takeIf { it.isNotBlank() }
                     ?: el.contentDescription?.takeIf { it.isNotBlank() }
                     ?: actionMsg.cueLabel
-                ActionValidation.Allowed(bounds = bounds, label = label)
+                ActionValidation.Allowed(bounds = found.bounds, label = label)
             }
         }
     }
