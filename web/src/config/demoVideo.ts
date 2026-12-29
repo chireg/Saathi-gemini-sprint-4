@@ -6,7 +6,8 @@
  * `youtube.com/embed/...`) to switch the landing page placeholder to a live
  * privacy-enhanced embed (`youtube-nocookie.com`).
  */
-export const SAATHI_DEMO_YOUTUBE_URL: string | null = null;
+export const SAATHI_DEMO_YOUTUBE_URL: string | null =
+  "https://youtu.be/44IzuEQLg98";
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 

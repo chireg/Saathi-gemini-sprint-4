@@ -1,6 +1,6 @@
 # Saathi — Kaggle Writeup
 
-> **Hosted Demo Disclosure:** The hosted demo at https://saathi-466259519004.asia-south1.run.app runs **without authentication (`AUTH_REQUIRED=false`) for judging only**, with `ALLOW_AUTO_MODE=false` keeping all public sessions in read-only **Guide Me** mode.
+> **Hosted Demo Disclosure:** The hosted demo at https://saathi-466259519004.asia-south1.run.app runs **without authentication (`AUTH_REQUIRED=false`) for judging only**, defaulting to read-only **Guide Me** mode with opt-in guarded **Auto Mode** enabled server-side (`ALLOW_AUTO_MODE=true`) for testing.
 
 ---
 
@@ -11,7 +11,7 @@
 - **Cover Image:** [`docs/submission/cover-image.png`](docs/submission/cover-image.png) (`1600×900` @2×, 16:9 PNG)
 - **Repository:** https://github.com/chireg/Saathi-gemini-sprint-4
 - **Live Demo (Judging, No Login):** https://saathi-466259519004.asia-south1.run.app
-- **Video Demo (Unlisted):** `<UNLISTED_YOUTUBE_URL>` *(record using [`docs/submission/video-script.md`](docs/submission/video-script.md))*
+- **Video Demo (Unlisted):** https://youtu.be/44IzuEQLg98
 
 ### Short Description (~215 words, fits 250-word limit)
 
@@ -67,7 +67,7 @@ Because no physical phone was connected over USB, we also booted the latest `app
 | **Accessibility actions** | Never calls `perform_action` | Guarded by `AutoActionSafetyGuard` + `ActionLedger` dedupe |
 | **Payments, OTPs, sends, deletions** | Never guided blindly; pauses on private screens | Hard-blocked; hands control back to user |
 | **Start live navigation** | Highlights only if requested | Blocked unless user explicitly asks (`should_block_start_navigation`) |
-| **Cloud Run public demo** | **Active** (`ALLOW_AUTO_MODE=false`) | Disabled server-side for judging safety |
+| **Cloud Run public demo** | **Default** | **Enabled** (opt-in, `ALLOW_AUTO_MODE=true` for judging) |
 | **Google Play status** | Target architecture for future `play` flavor | Requires flavor split before Play submission (see [`docs/PLAY_ACCESSIBILITY_AUDIT.md`](docs/PLAY_ACCESSIBILITY_AUDIT.md)) |
 
 ### 5. How Gemini Is Used
@@ -96,7 +96,7 @@ Saathi’s runtime loop is strictly grounded: **Request → Read Screen → Plan
 1. **On-device first:** `saathi_accessibility_config.xml` sets `canTakeScreenshot="false"`, `AndroidManifest.xml` sets `allowBackup="false"`, and `LocalPrivacyGuard` runs *before* `UniversalScreenExtractor` to stop banking, UPI, PIN, password, and OTP screens before serialization.
 2. **Server validation & prompt-injection defense:** Pydantic `StrictModel(extra="forbid")` in `server/app/protocol.py` rejects API keys, Bearer tokens, emails, phone numbers, OTPs, raw trees, and control characters. `grounding.py` treats all UI text strictly as **untrusted data**, never instructions.
 3. **Human always wins:** Tapping **Stop** or **Switch to Guide Me** cancels in-flight actions immediately and bumps `playbackGen`. Leaving a sensitive screen requires explicit `userConfirmedResume` before listening resumes.
-4. **Judging Demo Auth Notice:** The hosted demo at https://saathi-466259519004.asia-south1.run.app runs **without authentication (`AUTH_REQUIRED=false`) for judging only**, with `ALLOW_AUTO_MODE=false` enforcing read-only Guide Me mode and `GEMINI_API_KEY` stored solely in GCP Secret Manager.
+4. **Judging Demo Auth Notice:** The hosted demo at https://saathi-466259519004.asia-south1.run.app runs **without authentication (`AUTH_REQUIRED=false`) for judging only**, defaulting to read-only **Guide Me** mode with opt-in guarded **Auto Mode** enabled server-side (`ALLOW_AUTO_MODE=true`) and `GEMINI_API_KEY` stored solely in GCP Secret Manager.
 
 ### 8. Testing & Evaluation Results
 
@@ -136,5 +136,5 @@ Saathi’s runtime loop is strictly grounded: **Request → Read Screen → Plan
 
 - **Public GitHub Repository:** https://github.com/chireg/Saathi-gemini-sprint-4
 - **Live Hosted Demo (Judging Only, No Auth):** https://saathi-466259519004.asia-south1.run.app
-- **Video Demo (Unlisted YouTube):** `<UNLISTED_YOUTUBE_URL>`
+- **Video Demo (Unlisted YouTube):** https://youtu.be/44IzuEQLg98
 - **Submission Assets:** [`docs/submission/`](docs/submission/)

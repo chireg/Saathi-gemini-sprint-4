@@ -65,7 +65,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onLaunchDemo,
   onTryExample,
 }) => {
-  const embedUrl = extractYouTubeEmbedUrl(videoUrl ?? SAATHI_DEMO_YOUTUBE_URL);
+  const embedUrl = extractYouTubeEmbedUrl(
+    videoUrl === undefined ? SAATHI_DEMO_YOUTUBE_URL : videoUrl
+  );
 
   const handleScrollToVideo = () => {
     if (typeof document === "undefined") return;
