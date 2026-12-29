@@ -2,9 +2,12 @@ import { buildWebSocketProtocols, buildWebSocketUrl } from "./protocol";
 
 export const DEFAULT_RECONNECT_DELAYS_MS = [1000, 2000, 4000] as const;
 export const AUTH_EXPIRED_CLOSE_REASON = "AUTH_EXPIRED" as const;
+export const AUTH_INVALID_CLOSE_REASON = "AUTH_INVALID" as const;
 export const AUTH_REFRESH_ENDPOINT = "/api/auth/refresh" as const;
 export const AUTH_EXPIRED_USER_MESSAGE =
   "Your session expired. Please sign in again to continue.";
+export const AUTH_INVALID_USER_MESSAGE =
+  "A valid session token is required to connect.";
 
 export const WS_READY_STATE_CONNECTING = 0;
 export const WS_READY_STATE_OPEN = 1;
@@ -49,6 +52,8 @@ export interface WsLifecycleCallbacks {
   onConnectionErrorText: () => string;
   onReconnectFailedText: () => string;
   onAuthExpiredText?: () => string;
+  onAuthRequired?: (reason: string) => void;
+  onAuthTokenChange?: (token: string | null) => void;
   onConnectingChange: (connecting: boolean) => void;
   onClearTransientUi: () => void;
   onStopAudioPipeline: () => void;
@@ -225,13 +230,28 @@ export class WsLifecycleController {
       this.callbacks.onClearTransientUi();
       this.callbacks.onStopAudioPipeline();
 
+      const closeCode =
+        event && typeof event.code === "number" ? event.code : 0;
       const closeReason =
         event && typeof event.reason === "string" ? event.reason : "";
 
       if (
         !this.refs.intentionalStopRef.current &&
+        closeCode === 1008 &&
+        closeReason === AUTH_INVALID_CLOSE_REASON
+      ) {
+        this.failAuthRequired(AUTH_INVALID_CLOSE_REASON);
+        return;
+      }
+
+      if (
+        !this.refs.intentionalStopRef.current &&
         closeReason === AUTH_EXPIRED_CLOSE_REASON
       ) {
+        if (!this.refs.authTokenRef.current?.trim()) {
+          this.failAuthRequired(AUTH_EXPIRED_CLOSE_REASON);
+          return;
+        }
         void this.handleAuthExpiredClose(myGen);
         return;
       }
@@ -276,8 +296,9 @@ export class WsLifecycleController {
     };
   }
 
-  private failAuthExpired(): void {
+  private failAuthRequired(reason: string): void {
     this.refs.authTokenRef.current = null;
+    this.callbacks.onAuthTokenChange?.(null);
     this.callbacks.onReconnectingChange({
       active: false,
       attempt: 0,
@@ -285,15 +306,18 @@ export class WsLifecycleController {
     });
     this.callbacks.onSessionActiveChange(false);
     this.callbacks.onStatusChange("disconnected");
-    this.callbacks.onErrorText(
-      this.callbacks.onAuthExpiredText?.() ?? AUTH_EXPIRED_USER_MESSAGE
-    );
+    const message =
+      reason === AUTH_INVALID_CLOSE_REASON
+        ? AUTH_INVALID_USER_MESSAGE
+        : (this.callbacks.onAuthExpiredText?.() ?? AUTH_EXPIRED_USER_MESSAGE);
+    this.callbacks.onErrorText(message);
+    this.callbacks.onAuthRequired?.(reason);
   }
 
   private async handleAuthExpiredClose(closedGen: number): Promise<void> {
     const existingToken = this.refs.authTokenRef.current?.trim() ?? "";
     if (!existingToken || this.authRefreshAttempted || this.refreshInFlight) {
-      this.failAuthExpired();
+      this.failAuthRequired(AUTH_EXPIRED_CLOSE_REASON);
       return;
     }
 
@@ -317,7 +341,7 @@ export class WsLifecycleController {
       }
 
       if (!response.ok) {
-        this.failAuthExpired();
+        this.failAuthRequired(AUTH_EXPIRED_CLOSE_REASON);
         return;
       }
 
@@ -325,11 +349,12 @@ export class WsLifecycleController {
       const refreshed =
         typeof payload?.token === "string" ? payload.token.trim() : "";
       if (!refreshed) {
-        this.failAuthExpired();
+        this.failAuthRequired(AUTH_EXPIRED_CLOSE_REASON);
         return;
       }
 
       this.refs.authTokenRef.current = refreshed;
+      this.callbacks.onAuthTokenChange?.(refreshed);
       this.callbacks.onErrorText(null);
       await this.connectAndStart(true);
     } catch {
@@ -340,7 +365,7 @@ export class WsLifecycleController {
       ) {
         return;
       }
-      this.failAuthExpired();
+      this.failAuthRequired(AUTH_EXPIRED_CLOSE_REASON);
     } finally {
       this.refreshInFlight = false;
     }

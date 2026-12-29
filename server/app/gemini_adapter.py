@@ -9,8 +9,9 @@ import json
 import logging
 import re
 import time
+import uuid
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from app.domain import (
     SaathiDomainState,
@@ -26,6 +27,8 @@ from app.languages import (
     resolve_locale,
 )
 from app.narration import (
+    CRITICAL_INTERRUPT_CATEGORIES,
+    ExpiryPolicy,
     NarrationCategory,
     NarrationPriority,
     NarrationRequest,
@@ -529,8 +532,10 @@ class LiveAgentAdapter(abc.ABC):
     @abc.abstractmethod
     async def stop(self) -> None: ...
 
-    async def on_v2_screen_context(self, obs: object) -> None:
-        _ = obs
+    async def on_v2_screen_context(
+        self, obs: object, *, compact: bool = False
+    ) -> None:
+        _ = (obs, compact)
 
     async def on_v2_guidance(
         self,
@@ -1132,9 +1137,57 @@ _NEGATIVE_RE = re.compile(
 
 
 _CONTINUATION_PREFIX_RE = re.compile(
-    r"^(?:to|from|and|via|walking|by\s+foot|on\s+foot|stop\s+before|don'?t\s+start|do\s+not\s+start|in)\b",
+    r"^(?:to|from|and|via|for|with|without|near|at|on|by|about|then|walking|by\s+foot|on\s+foot|stop\s+before|don'?t\s+start|do\s+not\s+start|in)\b",
     re.IGNORECASE,
 )
+
+_EXPLICIT_NEW_TASK_RE = re.compile(
+    r"\b(?:open|find|search|set|turn\s+on|turn\s+off|enable|disable|increase|decrease|adjust|change|"
+    r"call|send|play|install|download|update|uninstall|book|order|go\s+to|navigate|"
+    r"show\s+me\s+.{0,30}directions?|help\s+me\s+(?:open|find|set|turn|change|adjust|download|install|book|send|call))\b",
+    re.IGNORECASE,
+)
+
+_STATUS_OR_QUESTION_REMARK_RE = re.compile(
+    r"^(?:where\s+is|i'?m\s+on|i\s+am\s+on|i\s+don'?t\s+see|i\s+cannot\s+see|"
+    r"not\s+here|not\s+showing|it'?s?\s+not\s+here|what\s+should\s+i|"
+    r"what\s+do\s+i|which\s+one|how\s+do\s+i|can\s+you\s+(?:see|tell|show|hear))\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_GOAL_REPLACE_RE = re.compile(
+    r"^(?:instead|cancel|new\s+task|forget\s+that)\b",
+    re.IGNORECASE,
+)
+
+_PROGRESS_OR_REMARK_RE = re.compile(
+    r"^(?:okay|ok|done|i\s+did(?:\s+it)?|i\s+tapped(?:\s+it)?|tapped(?:\s+it)?|"
+    r"clicked(?:\s+it)?|opened(?:\s+it)?|next|what\s+next|now\s+what|"
+    r"what\s+do\s+i\s+do(?:\s+now)?|hello|hi|hey|are\s+you\s+there|"
+    r"can\s+you\s+hear(?:\s+me)?|can\s+you\s+see(?:\s+it|\s+my\s+screen)?|"
+    r"thanks|thank\s+you|great|got\s+it|yes|yeah|yep|no|nope|hmm+|wait|"
+    r"working|it'?s?\s+loading|still\s+loading|didn'?t\s+work)\s*[.!?]*$",
+    re.IGNORECASE,
+)
+
+_GUIDE_ADVANCE_REMARK_RE = re.compile(
+    r"\b(?:done|tapped|clicked|opened|next|what\s+next|now\s+what|what\s+do\s+i\s+do)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_explicit_new_task_intent(text: str) -> bool:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    if _STATUS_OR_QUESTION_REMARK_RE.search(cleaned) and not _EXPLICIT_GOAL_REPLACE_RE.search(cleaned):
+        return False
+    return bool(_EXPLICIT_NEW_TASK_RE.search(cleaned))
+
+
+def _is_progress_or_conversational_remark(text: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    return bool(cleaned and _PROGRESS_OR_REMARK_RE.match(cleaned))
 
 
 def _best_element_label(el: object) -> str:
@@ -1333,6 +1386,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         speech_rate: float = 1.0,
         audio_queue_maxsize: int = 32,
         event_queue_maxsize: int = 64,
+        genai_client: Any | None = None,
+        enable_session_resumption: bool = True,
     ) -> None:
         self._api_key = api_key
         self.model_id = model_id
@@ -1340,6 +1395,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self.thinking_level = normalize_thinking_level(thinking_level)
         self._voice_id: str = voice_id
         self._speech_rate: float = speech_rate
+        self._genai_client: Any | None = genai_client
+        self._enable_session_resumption: bool = enable_session_resumption
         self._hooks: SessionHooks | None = None
         self._audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue(
             maxsize=audio_queue_maxsize
@@ -1348,7 +1405,10 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             maxsize=event_queue_maxsize
         )
         self._resumption_handle: str | None = None
+        self._inactivity_reconnect_attempts: int = 0
         self._runner_task: asyncio.Task[None] | None = None
+        self._reconnect_task: asyncio.Task[None] | None = None
+        self._go_away_in_progress: bool = False
         self._stop_event = asyncio.Event()
         self._paused = False
         self._active_call_ids: set[str] = set()
@@ -1360,6 +1420,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._active_turn_narration_req: NarrationRequest | None = None
         self._active_turn_playback_gen: int | None = None
         self._active_turn_cancelled: bool = False
+        self._active_turn_id: str = ""
+        self._audio_seq: int = 0
         self._first_audio_recorded_for_req: str | None = None
         self._user_transcript_merger = TranscriptStreamMerger()
         self._assistant_transcript_merger = TranscriptStreamMerger()
@@ -1400,11 +1462,12 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             "context_window_compression": types.ContextWindowCompressionConfig(
                 sliding_window=types.SlidingWindow()
             ),
-            "session_resumption": types.SessionResumptionConfig(
-                handle=self._resumption_handle
-            ),
             "tools": [types.Tool(function_declarations=tool_decls)],
         }
+        if self._enable_session_resumption:
+            cfg_kwargs["session_resumption"] = types.SessionResumptionConfig(
+                handle=self._resumption_handle
+            )
         if self._voice_id in VERIFIED_PRESET_VOICES:
             try:
                 cfg_kwargs["speech_config"] = types.SpeechConfig(
@@ -1426,8 +1489,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                     disabled=False,
                     start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
                     end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
-                    prefix_padding_ms=200,
-                    silence_duration_ms=650,
+                    prefix_padding_ms=400,
+                    silence_duration_ms=1400,
                 )
             )
         except Exception:
@@ -1441,20 +1504,25 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._active_locale = initial_state.locale
         self._stop_event.clear()
         self._paused = False
+        self._go_away_in_progress = False
+        self._inactivity_reconnect_attempts = 0
         await hooks.emit_state("thinking")
         self._runner_task = asyncio.create_task(
             self._run_loop(initial_state.locale),
             name="gemini-live-runner",
         )
 
-    async def _run_loop(self, locale: str) -> None:
-        from google import genai
+    async def _run_loop(self, locale: str, *, send_greeting: bool = True) -> None:
         from google.genai import types
 
-        client = genai.Client(
-            api_key=self._api_key,
-            http_options={"api_version": "v1beta"},
-        )
+        if self._genai_client is None:
+            from google import genai
+
+            self._genai_client = genai.Client(
+                api_key=self._api_key,
+                http_options={"api_version": "v1beta"},
+            )
+        client = self._genai_client
         try:
             config = self.build_live_config(locale)
             async with client.aio.live.connect(
@@ -1463,22 +1531,24 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 if self._hooks is not None:
                     await self._hooks.emit_state("listening")
 
-                # Trigger an immediate calm spoken greeting in the user's locale.
-                await live_session.send_client_content(
-                    turns=types.Content(
-                        role="user",
-                        parts=[
-                            types.Part(
-                                text=(
-                                    f"[SESSION_STARTED locale={locale}] Greet the user warmly "
-                                    f"in one short calm sentence in {locale} and ask how you "
-                                    "can help them on their phone today."
+                if send_greeting:
+                    # Trigger an immediate calm spoken greeting in the user's locale.
+                    await live_session.send_client_content(
+                        turns=types.Content(
+                            role="user",
+                            parts=[
+                                types.Part(
+                                    text=(
+                                        f"[SESSION_STARTED locale={locale}] Greet the user warmly "
+                                        f"in one short calm sentence in {locale} and ask how you "
+                                        "can help them on their phone today. "
+                                        "Do not mention or announce the language name."
+                                    )
                                 )
-                            )
-                        ],
-                    ),
-                    turn_complete=True,
-                )
+                            ],
+                        ),
+                        turn_complete=True,
+                    )
 
                 audio_sender = asyncio.create_task(self._send_audio_loop(live_session))
                 text_sender = asyncio.create_task(self._send_text_loop(live_session))
@@ -1509,6 +1579,18 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             raise
         except Exception as exc:
             if self._is_normal_close(exc):
+                return
+            if (
+                self._is_resumable_inactivity_close(exc)
+                and self._inactivity_reconnect_attempts < 1
+            ):
+                self._inactivity_reconnect_attempts += 1
+                logger.info(
+                    "Gemini Live inactivity close; scheduling bounded resume (%s) attempt=%d",
+                    self._safe_error_summary(exc),
+                    self._inactivity_reconnect_attempts,
+                )
+                self._schedule_reconnect(reason="inactivity_timeout")
                 return
             logger.warning(
                 "Gemini Live session closed with error (%s)",
@@ -1548,21 +1630,70 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             return True
         return False
 
+    def _is_resumable_inactivity_close(self, exc: BaseException) -> bool:
+        """Return True only for a resumable BidiGenerateContent inactivity close (WS 1008 / 409 ABORTED)."""
+        if (
+            self._stop_event.is_set()
+            or not self._enable_session_resumption
+            or not self._resumption_handle
+            or not self._resumption_handle.strip()
+        ):
+            return False
+
+        code = getattr(exc, "code", None)
+        status_code = getattr(exc, "status_code", None)
+        rcvd = getattr(exc, "rcvd", None)
+        rcvd_code = getattr(rcvd, "code", None)
+        status_attr = str(getattr(exc, "status", "") or "").lower()
+        combined = f"{str(exc).lower()} {status_attr}"
+
+        forbidden_codes = {1007, 400, 401, 403, 429}
+        forbidden_code_strs = {"1007", "400", "401", "403", "429"}
+        forbidden_tokens = (
+            "invalid_argument",
+            "permission_denied",
+            "quota",
+            "api key",
+            "unauthenticated",
+        )
+        for val in (code, status_code, rcvd_code):
+            if val is None:
+                continue
+            if val in forbidden_codes or str(val) in forbidden_code_strs:
+                return False
+            if any(tok in str(val).lower() for tok in forbidden_tokens):
+                return False
+
+        if re.search(r"(?<!\d)(?:1007|400|401|403|429)(?!\d)", combined):
+            return False
+        if any(tok in combined for tok in forbidden_tokens):
+            return False
+
+        if code == 1008 or rcvd_code == 1008 or status_code == 409:
+            return True
+        if str(code) == "1008" or str(rcvd_code) == "1008" or str(status_code) == "409":
+            return True
+        if re.search(r"(?<!\d)(?:1008|409)(?!\d)", combined):
+            return True
+        if "aborted" in combined or "inactivity" in combined:
+            return True
+        return False
+
     async def _send_audio_loop(self, live_session: object) -> None:
         from google.genai import types
 
         while not self._stop_event.is_set():
             item = await self._audio_queue.get()
-            if self._paused:
-                continue
             if item is None:
                 await live_session.send_realtime_input(  # type: ignore[attr-defined]
                     audio_stream_end=True
                 )
-            else:
-                await live_session.send_realtime_input(  # type: ignore[attr-defined]
-                    audio=types.Blob(data=item, mime_type="audio/pcm;rate=16000")
-                )
+                continue
+            if self._paused:
+                continue
+            await live_session.send_realtime_input(  # type: ignore[attr-defined]
+                audio=types.Blob(data=item, mime_type="audio/pcm;rate=16000")
+            )
 
     async def _send_text_loop(self, live_session: object) -> None:
         from google.genai import types
@@ -1588,6 +1719,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             if turn_complete:
                 self._active_turn_narration_req = req
                 self._active_turn_cancelled = False
+                self._active_turn_id = f"turn_{uuid.uuid4().hex[:12]}"
+                self._audio_seq = 0
                 if req is not None:
                     self._active_turn_playback_gen = req.playback_generation
                 elif self._hooks is not None:
@@ -1789,7 +1922,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         ):
             apply_v2 = getattr(self._hooks, "apply_v2_intent", None)
             if callable(apply_v2):
-                intent_to_apply = full_u
+                intent_to_apply = full_u.strip()
                 now_mono = time.monotonic()
                 prev_intent_obj = getattr(self._hooks, "latest_intent", None)
                 prev_intent = (
@@ -1797,24 +1930,62 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                     if prev_intent_obj is not None
                     else ""
                 )
-                if (
-                    prev_intent
-                    and (now_mono - self._last_voice_intent_at) <= 5.0
-                    and len(full_u.split()) <= 10
-                    and _CONTINUATION_PREFIX_RE.search(full_u.strip())
-                    and full_u.strip().lower() not in prev_intent.lower()
-                ):
-                    intent_to_apply = f"{prev_intent} {full_u.strip()}"
-                self._last_voice_intent_at = now_mono
-                if model_already_replying and self._execution_mode == "auto":
-                    self._voice_intent_needs_live_step = True
                 structured_guide = bool(
                     self._execution_mode == "guide"
                     and callable(getattr(self._hooks, "is_structured_guide_active", None))
                     and self._hooks.is_structured_guide_active()  # type: ignore[attr-defined]
                 )
+                has_new_task_verb = _is_explicit_new_task_intent(intent_to_apply)
+                is_status_or_question = bool(
+                    _STATUS_OR_QUESTION_REMARK_RE.search(intent_to_apply)
+                    and not _EXPLICIT_GOAL_REPLACE_RE.search(intent_to_apply)
+                )
+                if prev_intent:
+                    def _record_user_note(note_text: str) -> None:
+                        ts_mgr = getattr(self._hooks, "task_state", None)
+                        conv = getattr(ts_mgr, "conversation", None) if ts_mgr is not None else None
+                        notes = getattr(conv, "notes", None) if conv is not None else None
+                        if notes is not None and hasattr(notes, "append"):
+                            notes.append(f"user: {note_text[:180]}")
+
+                    # 1. Never overwrite an active goal with progress/status remarks or screen questions.
+                    if (
+                        (_is_progress_or_conversational_remark(intent_to_apply) or is_status_or_question)
+                        and not has_new_task_verb
+                    ):
+                        _record_user_note(intent_to_apply)
+                        if structured_guide and (
+                            is_status_or_question or _GUIDE_ADVANCE_REMARK_RE.search(intent_to_apply)
+                        ):
+                            if model_already_replying:
+                                self._voice_intent_needs_guide_step = True
+                            else:
+                                guide_fn = getattr(self._hooks, "trigger_pending_v2_guide_step", None)
+                                if callable(guide_fn):
+                                    await guide_fn()
+                        return
+                    # 2. Protect active goal from ANY utterance without an explicit new-task verb.
+                    within_merge = (now_mono - self._last_voice_intent_at) <= 45.0
+                    is_continuation = (
+                        within_merge
+                        and intent_to_apply.lower() not in prev_intent.lower()
+                        and (
+                            (len(intent_to_apply.split()) <= 10 and _CONTINUATION_PREFIX_RE.search(intent_to_apply))
+                            or (len(intent_to_apply.split()) <= 8 and not has_new_task_verb)
+                        )
+                    )
+                    if is_continuation:
+                        intent_to_apply = f"{prev_intent} {intent_to_apply}"
+                    elif not has_new_task_verb:
+                        _record_user_note(intent_to_apply)
+                        return
+                self._last_voice_intent_at = now_mono
+                if model_already_replying and self._execution_mode == "auto":
+                    self._voice_intent_needs_live_step = True
                 if structured_guide and model_already_replying:
                     self._voice_intent_needs_guide_step = True
+                else:
+                    self._voice_intent_needs_guide_step = False
                 suppress_prompt = False if structured_guide else model_already_replying
                 sig = inspect.signature(apply_v2)
                 if "suppress_live_prompt" in sig.parameters:
@@ -1834,8 +2005,17 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                     if self._stop_event.is_set() or self._hooks is None:
                         return
 
+                    go_away = getattr(message, "go_away", None)
+                    if go_away is not None:
+                        await self._handle_go_away(go_away)
+                        return
+
                     resumption = getattr(message, "session_resumption_update", None)
-                    if resumption is not None and getattr(resumption, "resumable", False):
+                    if (
+                        self._enable_session_resumption
+                        and resumption is not None
+                        and getattr(resumption, "resumable", False)
+                    ):
                         new_handle = getattr(resumption, "new_handle", None)
                         if new_handle:
                             self._resumption_handle = new_handle
@@ -1847,6 +2027,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
                     server_content = getattr(message, "server_content", None)
                     if server_content is not None:
+                        self._inactivity_reconnect_attempts = 0
                         if getattr(server_content, "interrupted", False):
                             emitted_speaking_for_turn = False
                             self._model_speaking = False
@@ -1858,6 +2039,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             self._active_turn_cancelled = True
                             self._active_turn_narration_req = None
                             self._active_turn_playback_gen = None
+                            self._active_turn_id = ""
+                            self._audio_seq = 0
                             self._pending_v2_guidance = None
                             self._pending_v2_guidance_req = None
                             if assistant_transcript_buf:
@@ -1935,6 +2118,13 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                                         self._active_turn_cancelled = True
                                         self._record_cancelled(1)
                                         continue
+                                    chunk = bytes(inline.data)
+                                    if len(chunk) == 0 or (
+                                        not emitted_speaking_for_turn
+                                        and len(chunk) <= 4
+                                        and not any(chunk)
+                                    ):
+                                        continue
                                     active_req = self._active_turn_narration_req
                                     if (
                                         active_req is not None
@@ -1950,12 +2140,33 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                                             tracker.record("obs_to_first_audio_ms", elapsed_ms)
                                     if not emitted_speaking_for_turn:
                                         emitted_speaking_for_turn = True
+                                        if not self._active_turn_id:
+                                            self._active_turn_id = f"turn_{uuid.uuid4().hex[:12]}"
+                                        self._audio_seq = 0
                                         await self._hooks.emit_state("speaking")
-                                    await self._hooks.emit_audio_out(
-                                        pcm_24k=bytes(inline.data), playback_gen=turn_pgen
+                                    seq_num = self._audio_seq
+                                    self._audio_seq += 1
+                                    await self._emit_audio_chunk(
+                                        pcm_24k=chunk,
+                                        playback_gen=turn_pgen,
+                                        narration_req=active_req,
+                                        turn_id=self._active_turn_id,
+                                        sequence_number=seq_num,
                                     )
 
-                        if getattr(server_content, "turn_complete", False):
+                        should_finalize_turn = True
+                        if self.thinking_level in ("LOW", "MEDIUM", "HIGH"):
+                            raw_status = getattr(server_content, "interaction_status", None)
+                            if raw_status is not None:
+                                status_norm = str(
+                                    getattr(raw_status, "value", raw_status)
+                                ).upper()
+                                should_finalize_turn = status_norm == "IDLE"
+
+                        if (
+                            getattr(server_content, "turn_complete", False)
+                            and should_finalize_turn
+                        ):
                             emitted_speaking_for_turn = False
                             self._model_speaking = False
                             was_replying = self._turn_started_model_reply
@@ -1968,6 +2179,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             self._active_turn_cancelled = False
                             self._active_turn_narration_req = None
                             self._active_turn_playback_gen = None
+                            self._active_turn_id = ""
+                            self._audio_seq = 0
                             self._first_audio_recorded_for_req = None
                             self._user_transcript_merger.reset()
                             await self._flush_user_transcript(
@@ -2069,6 +2282,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
                     tool_call = getattr(message, "tool_call", None)
                     if tool_call is not None:
+                        self._inactivity_reconnect_attempts = 0
                         await self._handle_tool_calls(live_session, tool_call)
             except asyncio.CancelledError:
                 raise
@@ -2760,10 +2974,16 @@ class GeminiLiveAdapter(LiveAgentAdapter):
     def _should_preserve_item(
         item: _QueuedTextItem,
         preserve_categories: frozenset[NarrationCategory] | None,
+        *,
+        preserve_policies: frozenset[ExpiryPolicy] | None = None,
     ) -> bool:
         req = getattr(item, "narration_req", None)
         if req is not None:
-            return bool(preserve_categories and req.category in preserve_categories)
+            if preserve_categories and req.category in preserve_categories:
+                return True
+            if preserve_policies and req.expiry_policy in preserve_policies:
+                return True
+            return False
         text = str(item[0]) if item else ""
         # Preserve non-narration control/context messages.
         return not text.startswith(_CANCELABLE_UNSTRUCTURED_PREFIXES)
@@ -2775,6 +2995,17 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         preserve_categories: frozenset[NarrationCategory] | None = None,
     ) -> int:
         t0 = time.monotonic()
+        preserve_policies: frozenset[ExpiryPolicy] | None = (
+            frozenset(
+                {
+                    ExpiryPolicy.ON_GOAL_CHANGE,
+                    ExpiryPolicy.ON_MODE_CHANGE,
+                    ExpiryPolicy.NEVER,
+                }
+            )
+            if reason == "screen_change"
+            else None
+        )
         cancelled = 0
         kept: list[_QueuedTextItem] = []
         while not self._text_queue.empty():
@@ -2782,7 +3013,9 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 item = self._text_queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
-            if self._should_preserve_item(item, preserve_categories):
+            if self._should_preserve_item(
+                item, preserve_categories, preserve_policies=preserve_policies
+            ):
                 kept.append(item)
             else:
                 cancelled += 1
@@ -2796,8 +3029,10 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             p_req = self._pending_v2_guidance_req
             preserve_pending = bool(
                 p_req is not None
-                and preserve_categories
-                and p_req.category in preserve_categories
+                and (
+                    (preserve_categories and p_req.category in preserve_categories)
+                    or (preserve_policies and p_req.expiry_policy in preserve_policies)
+                )
             )
             if not preserve_pending:
                 self._pending_v2_guidance = None
@@ -2806,9 +3041,14 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
         active_req = self._active_turn_narration_req
         preserve_active = bool(
-            active_req is not None
-            and preserve_categories
-            and active_req.category in preserve_categories
+            (
+                active_req is not None
+                and (
+                    (preserve_categories and active_req.category in preserve_categories)
+                    or (preserve_policies and active_req.expiry_policy in preserve_policies)
+                )
+            )
+            or (reason == "screen_change" and active_req is None)
         )
         if (
             self._model_speaking
@@ -2817,6 +3057,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         ) and not preserve_active:
             self._active_turn_cancelled = True
             self._active_turn_narration_req = None
+            self._active_turn_id = ""
+            self._audio_seq = 0
             self._model_speaking = False
             self._assistant_transcript_merger.reset()
             cancelled += 1
@@ -2927,12 +3169,77 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             return False
         return True
 
+    async def _emit_audio_chunk(
+        self,
+        *,
+        pcm_24k: bytes,
+        playback_gen: int,
+        narration_req: NarrationRequest | None,
+        turn_id: str,
+        sequence_number: int,
+    ) -> bool:
+        if self._hooks is None:
+            return False
+        emit_fn = self._hooks.emit_audio_out
+        kwargs: dict[str, Any] = {
+            "pcm_24k": pcm_24k,
+            "playback_gen": playback_gen,
+        }
+        try:
+            params = inspect.signature(emit_fn).parameters
+        except (TypeError, ValueError):
+            params = {}
+        has_var_kw = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+        if has_var_kw or "narration_req" in params:
+            kwargs["narration_req"] = narration_req
+        if has_var_kw or "turn_id" in params:
+            kwargs["turn_id"] = turn_id
+        if has_var_kw or "sequence_number" in params:
+            kwargs["sequence_number"] = sequence_number
+        if has_var_kw or "action_id" in params:
+            kwargs["action_id"] = narration_req.action_id if narration_req is not None else None
+        if has_var_kw or "source_screen_version" in params:
+            kwargs["source_screen_version"] = (
+                narration_req.screen_revision if narration_req is not None else None
+            )
+        result = await emit_fn(**kwargs)
+        return True if result is None else bool(result)
+
+    def _clear_pending_replaceable_items(self) -> int:
+        kept: list[_QueuedTextItem] = []
+        replaced = 0
+        while not self._text_queue.empty():
+            try:
+                existing = self._text_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            ex_req = getattr(existing, "narration_req", None)
+            if ex_req is not None and ex_req.category in REPLACEABLE_CATEGORIES:
+                replaced += 1
+            else:
+                kept.append(existing)
+        for existing in kept:
+            try:
+                self._text_queue.put_nowait(existing)
+            except asyncio.QueueFull:
+                break
+        if replaced:
+            self._record_cancelled(replaced)
+        return replaced
+
     def _set_pending_guidance(
         self, prompt: str, narration_req: NarrationRequest | None
     ) -> None:
         existing_req = self._pending_v2_guidance_req
+        is_incoming_critical = bool(
+            narration_req is not None
+            and narration_req.category in CRITICAL_INTERRUPT_CATEGORIES
+        )
         if (
-            existing_req is not None
+            not is_incoming_critical
+            and existing_req is not None
             and narration_req is not None
             and existing_req.category in PRESERVED_ON_SCREEN_CHANGE_CATEGORIES
             and narration_req.category in REPLACEABLE_CATEGORIES
@@ -2941,10 +3248,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             # with a lower-priority routine progress update.
             self._record_cancelled(1)
             return
-        if (
-            self._pending_v2_guidance is not None
-            and existing_req is not None
-        ):
+        if self._pending_v2_guidance is not None:
+            # Supersede stale pending guidance instead of FIFO-queuing obsolete sentences.
             self._record_cancelled(1)
         self._pending_v2_guidance = prompt
         self._pending_v2_guidance_req = narration_req
@@ -3108,6 +3413,8 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._cancelled_call_ids.update(self._active_call_ids)
 
     async def on_pause(self, reason: str) -> None:
+        if not self._stop_event.is_set() and not self._paused:
+            self._enqueue_drop_oldest(self._audio_queue, None)
         self._paused = True
         self._model_speaking = False
         self._voice_intent_needs_live_step = False
@@ -3125,8 +3432,11 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         handed_off: bool = False,
         active_goal: str | None = None,
     ) -> None:
+        prev_mode = self._execution_mode
         self._execution_mode = mode if mode in ("guide", "auto") else "guide"
         if self._stop_event.is_set() or self._paused or self._hooks is None:
+            return
+        if not handed_off and self._execution_mode == prev_mode:
             return
         if handed_off and self._execution_mode == "guide":
             self._pending_v2_guidance = None
@@ -3144,10 +3454,11 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                     "Call highlight_element for the single best next safe control ONLY if clearly visible."
                 )
             self._enqueue_text(
-                f"[EXECUTION_MODE mode=guide handedOff=true replyLocale={reply_locale}] "
+                f"[EXECUTION_MODE mode=guide handedOff=true] "
                 f"Auto Mode was stopped and control returned to the user.{goal_part}{screen_part} "
                 f"NEVER call perform_action. Calmly confirm in 1 short sentence in {reply_locale} that you stopped "
-                f"Auto Mode and control is theirs to continue in Guide Me from here. {pace}",
+                f"Auto Mode and control is theirs to continue in Guide Me from here. "
+                f"Do NOT re-introduce yourself and do NOT mention or announce the language. {pace}",
                 turn_complete=True,
             )
             return
@@ -3157,48 +3468,40 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 and self._hooks.is_auto_planner_active()  # type: ignore[attr-defined]
             )
             if planner_active:
-                desc = (
-                    "SkyLive Auto Mode is ON and Saathi's structured Auto step planner executes taps/typing "
-                    "automatically. When the user gives a goal, record it via set_task_goal(intentText) and "
-                    "warmly narrate [VERIFIED_GUIDANCE_V2] updates in 1 short sentence — do NOT call perform_action yourself."
-                )
-            else:
-                desc = (
-                    "SkyLive Auto Mode is ON. For safe steps, call perform_action(...) directly "
-                    "(open_app, tap, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, type_text, navigate_back, go_home) "
-                    "and narrate briefly. Never repeatedly tap a slider — use adjust_slider(elementId, sliderPercent=0..100). "
-                    "Never auto-tap payments, send, or delete."
-                )
+                return
+            desc = (
+                "SkyLive Auto Mode is ON. For safe steps, call perform_action(...) directly "
+                "(open_app, tap, scroll_down, scroll_up, swipe_left, swipe_right, adjust_slider, type_text, navigate_back, go_home) "
+                "and narrate briefly. Never repeatedly tap a slider — use adjust_slider(elementId, sliderPercent=0..100). "
+                "Never auto-tap payments, send, or delete. "
+                "Silent mode update: do not greet, do not re-introduce yourself, and do not mention the language."
+            )
         else:
             guide_planner_active = bool(
                 callable(getattr(self._hooks, "is_structured_guide_active", None))
                 and self._hooks.is_structured_guide_active()  # type: ignore[attr-defined]
             )
             if guide_planner_active:
-                desc = (
-                    "Guide Mode is ON and Saathi's structured Guide planner renders the visual amber highlight ring "
-                    "on the exact target control before speaking. Never call perform_action. When the user gives a goal, "
-                    "record it via set_task_goal(intentText) and wait to speak the synchronized [VERIFIED_GUIDANCE_V2] step "
-                    "matching the highlighted control — do NOT invent separate unhighlighted button instructions."
-                )
-            else:
-                desc = (
-                    "Guide Mode is ON. Never call perform_action; only use highlight_element "
-                    "and guide the user step by step."
-                )
+                return
+            desc = (
+                "Guide Mode is ON. Never call perform_action; only use highlight_element "
+                "and guide the user step by step. "
+                "Silent mode update: do not greet, do not re-introduce yourself, and do not mention the language."
+            )
         self._enqueue_text(
             f"[EXECUTION_MODE mode={self._execution_mode}] {desc}",
             turn_complete=False,
         )
 
-    async def on_v2_screen_context(self, obs: object) -> None:
+    async def on_v2_screen_context(
+        self, obs: object, *, compact: bool = False
+    ) -> None:
         if (
             self._paused
             or self._stop_event.is_set()
             or getattr(obs, "sensitiveDetected", False)
         ):
             return
-        elements_summary, _ = _summarize_v2_elements(obs, limit=40)
         intent_obj = getattr(self._hooks, "latest_intent", None) if self._hooks is not None else None
         active_goal = getattr(intent_obj, "intentText", None) if intent_obj is not None else None
         ctx_payload: dict[str, object] = {
@@ -3211,8 +3514,18 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             "guidanceRev": int(getattr(self._hooks, "_v2_guidance_rev", 0))
             if self._hooks is not None
             else 0,
-            "elements": elements_summary,
         }
+        if compact:
+            ctx_payload["elementCount"] = len(
+                [
+                    el
+                    for el in (getattr(obs, "elements", None) or [])
+                    if getattr(el, "visible", True)
+                ]
+            )
+        else:
+            elements_summary, _ = _summarize_v2_elements(obs, limit=40)
+            ctx_payload["elements"] = elements_summary
         if active_goal:
             ctx_payload["activeGoal"] = active_goal
         self._enqueue_text(
@@ -3310,7 +3623,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             )
         prompt = f'[LIVE_STEP_REQUEST] {{"replyLocale":"{reply_locale}"}}\n{header}\n{rule}'
         if self._model_speaking:
-            self._pending_v2_guidance = prompt
+            self._set_pending_guidance(prompt, None)
             return
         if self._hooks is not None:
             await self._hooks.emit_state("thinking")
@@ -3340,30 +3653,62 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 return
         reply_locale = self._active_locale or locale
         pace = _pace_directive(self._speech_rate)
-        payload = {
-            "replyLocale": reply_locale,
-            "locale": reply_locale,
-            "executionMode": self._execution_mode,
-            "autoExecuted": auto_executed,
-            "spokenInstruction": getattr(guidance, "spokenInstruction", ""),
-            "cueLabel": getattr(guidance, "cueLabel", None),
-            "recommendedAction": getattr(guidance, "recommendedAction", ""),
-            "targetElementId": getattr(guidance, "targetElementId", None),
-            "safetyClassification": getattr(guidance, "safetyClassification", "safe"),
-            "screenVersion": getattr(guidance, "screenVersion", 0),
-            "guidanceRev": getattr(guidance, "guidanceRev", 0),
-            "highlightRendered": bool(getattr(guidance, "highlightRendered", False)),
-            "completed": completed,
-            "rephrase": rephrase,
-            "pace": pace,
-        }
-        if completed:
-            rule = (
-                f"The task is verified complete! Warmly confirm completion in 1 natural, "
-                f"friendly sentence in {reply_locale} and briefly ask if they need help with anything else. "
-                "Do NOT call complete_task, highlight_element, or perform_action — the task is already marked complete. "
-                f"{pace}"
+        is_compact_step = (
+            not completed
+            and not rephrase
+            and not auto_executed
+            and (
+                narration_req is None
+                or narration_req.category
+                in (
+                    NarrationCategory.GUIDE_STEP,
+                    NarrationCategory.MILESTONE_UPDATE,
+                    NarrationCategory.PROGRESS_UPDATE,
+                )
             )
+        )
+        if is_compact_step:
+            payload = {
+                "locale": reply_locale,
+                "spokenInstruction": getattr(guidance, "spokenInstruction", ""),
+                "cueLabel": getattr(guidance, "cueLabel", None),
+                "highlightRendered": bool(getattr(guidance, "highlightRendered", False)),
+                "pace": pace,
+            }
+        else:
+            payload = {
+                "replyLocale": reply_locale,
+                "locale": reply_locale,
+                "executionMode": self._execution_mode,
+                "autoExecuted": auto_executed,
+                "spokenInstruction": getattr(guidance, "spokenInstruction", ""),
+                "cueLabel": getattr(guidance, "cueLabel", None),
+                "recommendedAction": getattr(guidance, "recommendedAction", ""),
+                "targetElementId": getattr(guidance, "targetElementId", None),
+                "safetyClassification": getattr(guidance, "safetyClassification", "safe"),
+                "screenVersion": getattr(guidance, "screenVersion", 0),
+                "guidanceRev": getattr(guidance, "guidanceRev", 0),
+                "highlightRendered": bool(getattr(guidance, "highlightRendered", False)),
+                "completed": completed,
+                "rephrase": rephrase,
+                "pace": pace,
+            }
+        if completed:
+            spoken_inst = str(getattr(guidance, "spokenInstruction", "") or "").strip()
+            if "?" in spoken_inst:
+                rule = (
+                    f"The task is verified complete! Speak the exact message and follow-up question in "
+                    f"spokenInstruction warmly in {reply_locale} without replacing it with a generic 'anything else?'. "
+                    "Do NOT call complete_task, highlight_element, or perform_action — the task is already marked complete. "
+                    f"{pace}"
+                )
+            else:
+                rule = (
+                    f"The task is verified complete! Warmly confirm completion in 1 natural, "
+                    f"friendly sentence in {reply_locale} and briefly ask if they need help with anything else. "
+                    "Do NOT call complete_task, highlight_element, or perform_action — the task is already marked complete. "
+                    f"{pace}"
+                )
         elif rephrase:
             rule = (
                 f"The user asked you to explain this step differently. Re-explain this ONE verified step "
@@ -3395,19 +3740,109 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         prompt = (
             f"[VERIFIED_GUIDANCE_V2] {json.dumps(payload, separators=(',', ':'))}\n{rule}"
         )
+        # Verified guidance is now queued or deferred; don't trigger a duplicate guide step on turn_complete.
+        self._voice_intent_needs_guide_step = False
         if self._model_speaking:
+            # Never enqueue a second turn_complete=True while Gemini Live is still streaming
+            # an active turn: doing so resets _active_turn_cancelled and interleaves PCM streams.
+            if (
+                narration_req is not None
+                and narration_req.category in REPLACEABLE_CATEGORIES
+            ):
+                self._clear_pending_replaceable_items()
             self._set_pending_guidance(prompt, narration_req)
             return
         if self._hooks is not None:
             await self._hooks.emit_state("thinking")
         self._enqueue_text(prompt, turn_complete=True, narration_req=narration_req)
 
+    def _build_reconnect_snapshot(self, *, reason: str) -> dict[str, object]:
+        snapshot: dict[str, object] = {
+            "locale": self._active_locale or "te-IN",
+            "reason": reason,
+        }
+        if self._hooks is not None:
+            state = self._hooks.get_domain_state()
+            snapshot["locale"] = state.locale
+            snapshot["goalRev"] = state.goal_rev
+            if state.confirmed_goal is not None:
+                snapshot["confirmedGoal"] = state.confirmed_goal.model_dump()
+            if state.observed_screen is not None:
+                snapshot["screenRev"] = state.observed_screen.screenRev
+        return snapshot
+
+    def _schedule_reconnect(self, *, reason: str) -> asyncio.Task[None] | None:
+        if self._stop_event.is_set():
+            return None
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            return self._reconnect_task
+        self._go_away_in_progress = True
+        self._reconnect_task = asyncio.create_task(
+            self._run_scheduled_reconnect(reason=reason),
+            name=f"gemini-live-reconnect-{reason}",
+        )
+        return self._reconnect_task
+
+    async def _run_scheduled_reconnect(self, *, reason: str) -> None:
+        try:
+            if self._stop_event.is_set():
+                return
+            reconnect_adapter = (
+                getattr(self._hooks, "reconnect_adapter", None)
+                if self._hooks is not None
+                else None
+            )
+            if callable(reconnect_adapter):
+                await reconnect_adapter()
+            else:
+                await self.reconnect(self._build_reconnect_snapshot(reason=reason))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Gemini Live proactive reconnect failed reason=%s (%s)",
+                reason,
+                self._safe_error_summary(exc),
+            )
+        finally:
+            self._go_away_in_progress = False
+            if self._reconnect_task is asyncio.current_task():
+                self._reconnect_task = None
+
+    async def _handle_go_away(self, go_away: object) -> None:
+        time_left = getattr(go_away, "time_left", None)
+        logger.info("Gemini Live go_away received time_left=%s", time_left)
+        if self._go_away_in_progress or (
+            self._reconnect_task is not None and not self._reconnect_task.done()
+        ):
+            return
+        self._schedule_reconnect(reason="go_away")
+
     async def on_voice_config_changed(
         self, voice_id: str, speech_rate: float
     ) -> None:
+        previous_voice_id = self._voice_id
+        previous_speech_rate = self._speech_rate
         self._voice_id = voice_id
         self._speech_rate = speech_rate
         if self._stop_event.is_set() or self._paused or self._hooks is None:
+            return
+        if (
+            voice_id == previous_voice_id
+            and abs(speech_rate - previous_speech_rate) < 1e-3
+        ):
+            return
+        if (
+            voice_id != previous_voice_id
+            and voice_id in VERIFIED_PRESET_VOICES
+            and self._runner_task is not None
+        ):
+            logger.info(
+                "Gemini Live voice changed old=%s new=%s; scheduling reconnect",
+                previous_voice_id,
+                voice_id,
+            )
+            self._schedule_reconnect(reason="voice_change")
             return
         pace = _pace_directive(speech_rate)
         self._enqueue_text(
@@ -3437,7 +3872,10 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             turn_complete=False,
         )
         self._runner_task = asyncio.create_task(
-            self._run_loop(str(reconnect_snapshot.get("locale", self._active_locale or "te-IN"))),
+            self._run_loop(
+                str(reconnect_snapshot.get("locale", self._active_locale or "te-IN")),
+                send_greeting=False,
+            ),
             name="gemini-live-runner-reconnect",
         )
 
@@ -3446,6 +3884,19 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self.cancel_narrations("stop")
         self._user_transcript_merger.reset()
         self._assistant_transcript_merger.reset()
+        current = asyncio.current_task()
+        if (
+            self._reconnect_task is not None
+            and self._reconnect_task is not current
+            and not self._reconnect_task.done()
+        ):
+            self._reconnect_task.cancel()
+            try:
+                await self._reconnect_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if self._reconnect_task is not current:
+            self._reconnect_task = None
         if self._runner_task is not None and not self._runner_task.done():
             self._runner_task.cancel()
             try:

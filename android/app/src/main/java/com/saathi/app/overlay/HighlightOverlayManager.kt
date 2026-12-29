@@ -149,14 +149,127 @@ object HighlightTargetResolver {
 }
 
 /**
+ * Pure JVM-testable policy and geometry helpers for the floating assistant overlay
+ * (collapsed chip visibility/copy, TalkBack description, detached chip placement,
+ * and zero-jump orb-anchored drawer expansion).
+ */
+internal object FloatingOverlayPolicy {
+    /**
+     * Resolves the collapsed status chip label.
+     *
+     * Intentionally omits transient audio/turn states (`THINKING`, `SPEAKING`, `LISTENING`)
+     * so the chip only appears for persistent or actionable conditions.
+     */
+    fun resolveCollapsedChipText(
+        privacyOn: Boolean,
+        offline: Boolean,
+        reconnecting: Boolean,
+        paused: Boolean,
+        pausedReason: PauseReason?,
+        executionMode: ExecutionMode,
+        actionLabel: String?,
+        handoffBanner: String?,
+    ): String? = when {
+        privacyOn -> null
+        offline -> "Offline"
+        reconnecting -> "Reconnecting…"
+        paused && pausedReason == PauseReason.SCREEN_LOCKED -> "Sleeping"
+        paused -> "Paused"
+        executionMode == ExecutionMode.AUTO && !actionLabel.isNullOrBlank() -> actionLabel
+        !handoffBanner.isNullOrBlank() -> "Your turn"
+        else -> null
+    }
+
+    /**
+     * Builds an informative TalkBack description for the orb regardless of whether
+     * a visual collapsed chip is shown.
+     */
+    fun resolveOrbContentDescription(
+        baseDescription: String,
+        chipText: String?,
+        statusLabel: String?,
+    ): String {
+        val suffix = chipText?.takeIf { it.isNotBlank() }
+            ?: statusLabel?.takeIf { it.isNotBlank() }
+        return if (suffix != null) "$baseDescription — $suffix" else baseDescription
+    }
+
+    /**
+     * Computes screen coordinates for the separate non-touchable chip window relative
+     * to the orb's fixed screen bounds, keeping it inside [viewport] without overlapping the orb.
+     */
+    fun resolveChipPosition(
+        orbX: Int,
+        orbY: Int,
+        orbSizePx: Int,
+        chipWidthPx: Int,
+        chipHeightPx: Int,
+        side: EdgeSide,
+        viewport: ViewportBounds,
+        gapPx: Int,
+        marginPx: Int,
+    ): Pair<Int, Int> {
+        val minX = viewport.left + marginPx
+        val maxX = (viewport.right - marginPx - chipWidthPx).coerceAtLeast(minX)
+        val minY = viewport.top + marginPx
+        val maxY = (viewport.bottom - marginPx - chipHeightPx).coerceAtLeast(minY)
+
+        val aboveY = orbY - gapPx - chipHeightPx
+        val x: Int
+        val y: Int
+        if (aboveY >= minY) {
+            x = if (side == EdgeSide.LEFT) {
+                orbX
+            } else {
+                orbX + orbSizePx - chipWidthPx
+            }
+            y = aboveY
+        } else {
+            x = if (side == EdgeSide.LEFT) {
+                orbX + orbSizePx + gapPx
+            } else {
+                orbX - gapPx - chipWidthPx
+            }
+            y = orbY + (orbSizePx - chipHeightPx) / 2
+        }
+        return x.coerceIn(minX, maxX) to y.coerceIn(minY, maxY)
+    }
+
+    /**
+     * Computes the new top-left window origin when resizing the floating assistant
+     * so the orb stays locked at its screen edge/bottom anchor.
+     */
+    fun resolveAnchoredOrigin(
+        anchorEdgeX: Int,
+        anchorBottom: Int,
+        newWidth: Int,
+        newHeight: Int,
+        side: EdgeSide,
+        viewport: ViewportBounds,
+        marginPx: Int,
+    ): Pair<Int, Int> {
+        val minX = viewport.left + marginPx
+        val maxX = (viewport.right - marginPx - newWidth).coerceAtLeast(minX)
+        val minY = viewport.top + marginPx
+        val maxY = (viewport.bottom - marginPx - newHeight).coerceAtLeast(minY)
+
+        val rawX = if (side == EdgeSide.LEFT) anchorEdgeX else anchorEdgeX - newWidth
+        val rawY = anchorBottom - newHeight
+        return rawX.coerceIn(minX, maxX) to rawY.coerceIn(minY, maxY)
+    }
+}
+
+/**
  * Screen #7: System-level Floating Assistance Overlay.
  *
- * Manages two separate `TYPE_ACCESSIBILITY_OVERLAY` windows:
+ * Manages three separate `TYPE_ACCESSIBILITY_OVERLAY` windows:
  * 1. Strictly non-focusable, non-touchable highlight frame + directional cue badge
  *    rendered with warm amber cue tokens and drawn vector triangle arrows (zero emojis).
  * 2. Separate draggable, edge-snapping 56dp SkyLive orb + expandable drawer
  *    (>=48dp touch targets: Pause, Resume, Repeat, Privacy, Stop), automatically
  *    repositioned clear of highlighted controls and respecting reduced motion.
+ * 3. Separate lightweight non-focusable, non-touchable persistent status chip window
+ *    anchored near the orb so showing, hiding, or resizing chip text never shifts the orb.
  */
 class HighlightOverlayManager(
     private val context: Context,
@@ -191,7 +304,10 @@ class HighlightOverlayManager(
     private var assistantRoot: LinearLayout? = null
     private var assistantParams: WindowManager.LayoutParams? = null
     private var orbView: FloatingOrbView? = null
-    private var liveChipView: TextView? = null
+    private var chipView: TextView? = null
+    private var chipParams: WindowManager.LayoutParams? = null
+    private var chipAdded: Boolean = false
+    private var currentChipText: String? = null
     private var statusBannerView: TextView? = null
     private var autoStopButton: Button? = null
     private var drawerView: LinearLayout? = null
@@ -538,7 +654,7 @@ class HighlightOverlayManager(
         }
     }
 
-    private fun applyActorStateUi() {
+    private fun applyActorStateUi(syncChip: Boolean = true) {
         val privacyOn = SaathiSessionState.privacyRestricted.value
         val pausedReason = SaathiSessionState.pausedReason.value
         val bannerText = when {
@@ -557,32 +673,32 @@ class HighlightOverlayManager(
         }
         statusBannerView?.text = bannerText
         statusBannerView?.contentDescription = bannerText
-        val chipText = when {
-            privacyOn -> null
-            currentOffline -> "Offline"
-            currentReconnecting -> "Reconnecting…"
-            currentPaused && pausedReason == PauseReason.SCREEN_LOCKED -> "Sleeping"
-            currentPaused -> "Paused"
-            currentExecutionMode == ExecutionMode.AUTO && !currentActionLabel.isNullOrBlank() ->
-                currentActionLabel
+        val chipText = FloatingOverlayPolicy.resolveCollapsedChipText(
+            privacyOn = privacyOn,
+            offline = currentOffline,
+            reconnecting = currentReconnecting,
+            paused = currentPaused,
+            pausedReason = pausedReason,
+            executionMode = currentExecutionMode,
+            actionLabel = currentActionLabel,
+            handoffBanner = currentHandoffBanner,
+        )
+        currentChipText = chipText
+        val statusLabel = when {
+            privacyOn -> context.getString(R.string.live_state_privacy)
+            currentPaused -> null
             currentStatus == SessionStatus.THINKING -> "Thinking…"
-            currentStatus == SessionStatus.SPEAKING -> "Speaking…"
-            !currentHandoffBanner.isNullOrBlank() -> "Your turn"
+            currentStatus == SessionStatus.SPEAKING -> context.getString(R.string.live_state_speaking)
+            currentStatus == SessionStatus.LISTENING -> context.getString(R.string.live_state_listening)
             else -> null
         }
-        liveChipView?.let { chip ->
-            if (!drawerExpanded && !chipText.isNullOrBlank()) {
-                chip.text = chipText
-                chip.contentDescription = chipText
-                chip.visibility = View.VISIBLE
-            } else {
-                chip.visibility = View.GONE
-            }
-        }
-        orbView?.contentDescription = if (!chipText.isNullOrBlank()) {
-            "${context.getString(R.string.floating_orb_desc)} — $chipText"
-        } else {
-            context.getString(R.string.floating_orb_desc)
+        orbView?.contentDescription = FloatingOverlayPolicy.resolveOrbContentDescription(
+            baseDescription = context.getString(R.string.floating_orb_desc),
+            chipText = chipText,
+            statusLabel = statusLabel,
+        )
+        if (syncChip) {
+            updateChipWindow()
         }
         val isAutoActing = currentExecutionMode == ExecutionMode.AUTO &&
             !currentPaused &&
@@ -702,7 +818,7 @@ class HighlightOverlayManager(
             clearancePx = dp(16),
         )
         preferredSide = placement.side
-        preferredY = placement.y
+        preferredY = placement.y + currentAssistantHeightPx() - context.resources.getDimensionPixelSize(R.dimen.orb_floating)
         container.gravity = if (preferredSide == EdgeSide.LEFT) Gravity.START else Gravity.END
 
         if (animated && !isReducedMotion()) {
@@ -711,6 +827,7 @@ class HighlightOverlayManager(
             params.x = placement.x
             params.y = placement.y
             safeUpdateAssistantLayout(container, params)
+            positionChipWindow()
         }
     }
 
@@ -722,7 +839,10 @@ class HighlightOverlayManager(
         snapAnimator?.cancel()
         val startX = params.x
         val startY = params.y
-        if (startX == targetX && startY == targetY) return
+        if (startX == targetX && startY == targetY) {
+            positionChipWindow()
+            return
+        }
 
         snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 200L
@@ -732,6 +852,7 @@ class HighlightOverlayManager(
                 params.x = (startX + (targetX - startX) * f).roundToInt()
                 params.y = (startY + (targetY - startY) * f).roundToInt()
                 safeUpdateAssistantLayout(container, params)
+                positionChipWindow()
             }
             start()
         }
@@ -747,6 +868,145 @@ class HighlightOverlayManager(
         }
     }
 
+    private fun safeUpdateChipLayout(view: View, params: WindowManager.LayoutParams) {
+        try {
+            if (chipAdded || view.windowToken != null) {
+                windowManager.updateViewLayout(view, params)
+            }
+        } catch (_: RuntimeException) {
+            // Detached during transition.
+        }
+    }
+
+    private fun createChipView(): TextView {
+        val safeViewport = currentSafeViewport()
+        val viewportW = (safeViewport.right - safeViewport.left).coerceAtLeast(dp(320))
+        val surfaceColor = ContextCompat.getColor(context, R.color.token_surface)
+        val outlineColor = ContextCompat.getColor(context, R.color.token_outline_strong)
+        val pillRadius = context.resources.getDimension(R.dimen.radius_pill)
+        val strokeHairlinePx = context.resources.getDimensionPixelSize(R.dimen.stroke_hairline).coerceAtLeast(1)
+
+        return TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(context, R.color.token_ink_primary))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (viewportW * 0.48f).roundToInt().coerceIn(dp(140), dp(220))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            elevation = dp(4).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = pillRadius
+                setColor(surfaceColor)
+                setStroke(strokeHairlinePx, outlineColor)
+            }
+        }
+    }
+
+    private fun updateChipWindow(rootWOverride: Int? = null, rootHOverride: Int? = null) {
+        val text = currentChipText
+        if (!assistantAdded || drawerExpanded || text.isNullOrBlank()) {
+            removeChipWindowInternal()
+            return
+        }
+
+        val chip = chipView ?: createChipView().also { chipView = it }
+        chip.text = text
+        chip.contentDescription = text
+
+        val params = chipParams ?: WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+        }.also { chipParams = it }
+
+        applyChipCoordinates(chip, params, rootWOverride, rootHOverride)
+
+        try {
+            if (!chipAdded) {
+                windowManager.addView(chip, params)
+                chipAdded = true
+            } else {
+                windowManager.updateViewLayout(chip, params)
+            }
+        } catch (_: RuntimeException) {
+            removeChipWindowInternal()
+        }
+    }
+
+    private fun positionChipWindow(rootWOverride: Int? = null, rootHOverride: Int? = null) {
+        val chip = chipView ?: return
+        val params = chipParams ?: return
+        if (!chipAdded && chip.windowToken == null) return
+        applyChipCoordinates(chip, params, rootWOverride, rootHOverride)
+        safeUpdateChipLayout(chip, params)
+    }
+
+    private fun applyChipCoordinates(
+        chip: TextView,
+        params: WindowManager.LayoutParams,
+        rootWOverride: Int? = null,
+        rootHOverride: Int? = null,
+    ) {
+        val aParams = assistantParams ?: return
+        val viewport = currentSafeViewport()
+        val viewportW = (viewport.right - viewport.left).coerceAtLeast(dp(320))
+        val maxChipWidth = (viewportW * 0.48f).roundToInt().coerceIn(dp(140), dp(220))
+        chip.measure(
+            View.MeasureSpec.makeMeasureSpec(maxChipWidth, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val chipW = chip.measuredWidth.coerceAtLeast(dp(32))
+        val chipH = chip.measuredHeight.coerceAtLeast(dp(20))
+
+        val orbSize = context.resources.getDimensionPixelSize(R.dimen.orb_floating)
+        val rootW = rootWOverride ?: currentAssistantWidthPx()
+        val rootH = rootHOverride ?: currentAssistantHeightPx()
+        val orbX = if (preferredSide == EdgeSide.LEFT) {
+            aParams.x
+        } else {
+            aParams.x + rootW - orbSize
+        }
+        val orbY = aParams.y + rootH - orbSize
+
+        val (cx, cy) = FloatingOverlayPolicy.resolveChipPosition(
+            orbX = orbX,
+            orbY = orbY,
+            orbSizePx = orbSize,
+            chipWidthPx = chipW,
+            chipHeightPx = chipH,
+            side = preferredSide,
+            viewport = viewport,
+            gapPx = dp(6),
+            marginPx = dp(12),
+        )
+        params.x = cx
+        params.y = cy
+    }
+
+    private fun removeChipWindowInternal() {
+        val wasAdded = chipAdded
+        chipAdded = false
+        chipView?.let { view ->
+            try {
+                if (wasAdded || view.windowToken != null) {
+                    windowManager.removeViewImmediate(view)
+                }
+            } catch (_: RuntimeException) {
+                // Already detached.
+            }
+        }
+        chipView = null
+        chipParams = null
+    }
+
     private fun currentAssistantWidthPx(): Int {
         val measured = assistantRoot?.width ?: 0
         if (measured > 0) return measured
@@ -756,8 +1016,7 @@ class HighlightOverlayManager(
     private fun currentAssistantHeightPx(): Int {
         val measured = assistantRoot?.height ?: 0
         if (measured > 0) return measured
-        if (drawerExpanded) return dp(320)
-        return if (liveChipView?.visibility == View.VISIBLE) dp(84) else dp(56)
+        return if (drawerExpanded) dp(320) else dp(56)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -832,10 +1091,8 @@ class HighlightOverlayManager(
             isAllCaps = false
             stateListAnimator = null
             setOnClickListener {
-                drawerExpanded = false
-                drawer.visibility = View.GONE
+                setDrawerExpanded(false)
                 onClick()
-                repositionAssistantClearOfTarget(animated = !isReducedMotion())
             }
         }
 
@@ -980,6 +1237,7 @@ class HighlightOverlayManager(
                         params.y = (startWinY + dy.roundToInt())
                             .coerceIn(viewport.top, (viewport.bottom - h).coerceAtLeast(viewport.top))
                         safeUpdateAssistantLayout(root, params)
+                        positionChipWindow()
                     }
                     true
                 }
@@ -988,7 +1246,7 @@ class HighlightOverlayManager(
                         val viewport = currentSafeViewport()
                         val centerX = params.x + currentAssistantWidthPx() / 2
                         preferredSide = FloatingPositionSolver.snapSide(centerX, viewport)
-                        preferredY = params.y
+                        preferredY = params.y + currentAssistantHeightPx() - orbSize
                         repositionAssistantClearOfTarget(animated = !isReducedMotion())
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                         handleOrbTap()
@@ -999,38 +1257,12 @@ class HighlightOverlayManager(
             }
         }
 
-        val liveChip = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(context, R.color.token_ink_primary))
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (viewportW * 0.48f).roundToInt().coerceIn(dp(140), dp(220))
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            elevation = dp(4).toFloat()
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = pillRadius
-                setColor(surfaceColor)
-                setStroke(strokeHairlinePx, outlineColor)
-            }
-            visibility = View.GONE
-        }
-        liveChipView = liveChip
-
         root.addView(
             drawer,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { bottomMargin = dp(8) }
-        )
-        root.addView(
-            liveChip,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(4) }
         )
         root.addView(orb, LinearLayout.LayoutParams(orbSize, orbSize))
         applyActorStateUi()
@@ -1045,11 +1277,102 @@ class HighlightOverlayManager(
             context.startActivity(intent)
             return
         }
-        drawerExpanded = !drawerExpanded
-        drawerView?.visibility = if (drawerExpanded) View.VISIBLE else View.GONE
-        applyActorStateUi()
-        assistantRoot?.post {
-            repositionAssistantClearOfTarget(animated = !isReducedMotion())
+        setDrawerExpanded(!drawerExpanded)
+    }
+
+    private fun setDrawerExpanded(expanded: Boolean) {
+        if (drawerExpanded == expanded) return
+        val root = assistantRoot
+        val params = assistantParams
+        val drawer = drawerView
+        if (root == null || params == null || drawer == null) {
+            drawerExpanded = expanded
+            applyActorStateUi()
+            return
+        }
+
+        snapAnimator?.cancel()
+        val oldW = currentAssistantWidthPx()
+        val oldH = currentAssistantHeightPx()
+        val anchorEdgeX = if (preferredSide == EdgeSide.LEFT) params.x else params.x + oldW
+        val anchorBottom = params.y + oldH
+        val viewport = currentSafeViewport()
+        val marginPx = dp(12)
+
+        drawerExpanded = expanded
+        drawer.visibility = if (expanded) View.VISIBLE else View.GONE
+        applyActorStateUi(syncChip = false)
+        if (expanded) {
+            removeChipWindowInternal()
+        }
+
+        // Measure synchronously and adjust window origin immediately to avoid a 1-frame jump.
+        val maxW = (viewport.right - viewport.left - marginPx * 2).coerceAtLeast(dp(56))
+        val maxH = (viewport.bottom - viewport.top - marginPx * 2).coerceAtLeast(dp(56))
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST),
+        )
+        val preW = root.measuredWidth.coerceAtLeast(dp(56))
+        val preH = root.measuredHeight.coerceAtLeast(dp(56))
+        val (preX, preY) = FloatingOverlayPolicy.resolveAnchoredOrigin(
+            anchorEdgeX = anchorEdgeX,
+            anchorBottom = anchorBottom,
+            newWidth = preW,
+            newHeight = preH,
+            side = preferredSide,
+            viewport = viewport,
+            marginPx = marginPx,
+        )
+        params.x = preX
+        params.y = preY
+        safeUpdateAssistantLayout(root, params)
+        if (!expanded) {
+            preferredY = params.y
+            updateChipWindow(rootWOverride = preW, rootHOverride = preH)
+        }
+
+        // Verify once after actual layout so the orb remains locked to the exact pixel anchor.
+        val observer = root.viewTreeObserver
+        if (observer.isAlive) {
+            observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    val vto = root.viewTreeObserver
+                    if (vto.isAlive) {
+                        vto.removeOnPreDrawListener(this)
+                    }
+                    val actualW = root.width
+                    val actualH = root.height
+                    if (actualW > 0 && actualH > 0) {
+                        val (cx, cy) = FloatingOverlayPolicy.resolveAnchoredOrigin(
+                            anchorEdgeX = anchorEdgeX,
+                            anchorBottom = anchorBottom,
+                            newWidth = actualW,
+                            newHeight = actualH,
+                            side = preferredSide,
+                            viewport = viewport,
+                            marginPx = marginPx,
+                        )
+                        if (cx != params.x || cy != params.y) {
+                            params.x = cx
+                            params.y = cy
+                            safeUpdateAssistantLayout(root, params)
+                            if (!expanded) {
+                                preferredY = params.y
+                            }
+                            positionChipWindow(rootWOverride = actualW, rootHOverride = actualH)
+                            return false
+                        }
+                        if (!expanded) {
+                            preferredY = params.y
+                        }
+                        positionChipWindow(rootWOverride = actualW, rootHOverride = actualH)
+                    }
+                    return true
+                }
+            })
+        } else {
+            positionChipWindow(rootWOverride = preW, rootHOverride = preH)
         }
     }
 
@@ -1093,6 +1416,7 @@ class HighlightOverlayManager(
     private fun removeAssistantInternal() {
         snapAnimator?.cancel()
         snapAnimator = null
+        removeChipWindowInternal()
         orbView?.stopAnimation()
         val wasAdded = assistantAdded
         assistantAdded = false
@@ -1109,7 +1433,7 @@ class HighlightOverlayManager(
         assistantRoot = null
         assistantParams = null
         orbView = null
-        liveChipView = null
+        currentChipText = null
         statusBannerView = null
         autoStopButton = null
         drawerView = null
@@ -1224,19 +1548,21 @@ class HighlightOverlayManager(
                 return
             }
             when (status) {
-                SessionStatus.LISTENING -> startLoop(durationMs = 1700L, reverse = true)
-                SessionStatus.THINKING -> startLoop(durationMs = 1100L, reverse = false)
-                SessionStatus.SPEAKING -> startLoop(durationMs = 1250L, reverse = false)
-                SessionStatus.PAUSED, SessionStatus.DISCONNECTED -> stopAnimation()
+                SessionStatus.THINKING -> startLoop(durationMs = 3200L)
+                SessionStatus.SPEAKING -> startLoop(durationMs = 2400L)
+                SessionStatus.LISTENING,
+                SessionStatus.PAUSED,
+                SessionStatus.DISCONNECTED,
+                -> stopAnimation()
             }
         }
 
-        private fun startLoop(durationMs: Long, reverse: Boolean) {
+        private fun startLoop(durationMs: Long) {
             stopAnimation()
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = durationMs
                 repeatCount = ValueAnimator.INFINITE
-                repeatMode = if (reverse) ValueAnimator.REVERSE else ValueAnimator.RESTART
+                repeatMode = ValueAnimator.RESTART
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     phase = it.animatedValue as Float
@@ -1259,40 +1585,34 @@ class HighlightOverlayManager(
             val cy = height / 2f
             val maxR = minOf(width, height) / 2f - dpF(2f)
             val coreR = maxR * 0.74f
+            val haloR = coreR + dpF(3.5f)
 
             val primaryColor = ContextCompat.getColor(context, R.color.token_primary)
             val amberColor = ContextCompat.getColor(context, R.color.token_highlight_amber)
 
             if (!privacyMode) {
+                val breath = if (reducedMotion) 0.5f else ((sin(phase * Math.PI * 2.0).toFloat() + 1f) * 0.5f)
                 when (status) {
-                    SessionStatus.LISTENING -> if (!reducedMotion) {
+                    SessionStatus.LISTENING -> {
+                        // Static serene orb with a subtle steady outer rim.
                         accentRingPaint.color = primaryColor
-                        accentRingPaint.alpha = (110 + (120 * phase)).roundToInt()
-                        val r = coreR + (maxR - coreR) * (0.35f + 0.65f * phase)
-                        canvas.drawCircle(cx, cy, r, accentRingPaint)
+                        accentRingPaint.strokeWidth = dpF(1.6f)
+                        accentRingPaint.alpha = 64
+                        canvas.drawCircle(cx, cy, haloR, accentRingPaint)
                     }
                     SessionStatus.THINKING -> {
+                        // Slow gentle opacity breath (55..130) on a thin 1.8dp static amber halo.
                         accentRingPaint.color = amberColor
-                        accentRingPaint.strokeWidth = dpF(3.5f)
-                        accentRingPaint.alpha = if (reducedMotion) 210 else 245
-                        val arcR = maxR - dpF(2f)
-                        ovalRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR)
-                        if (reducedMotion) {
-                            canvas.drawCircle(cx, cy, arcR, accentRingPaint)
-                        } else {
-                            canvas.drawArc(ovalRect, phase * 360f, 135f, false, accentRingPaint)
-                        }
-                        accentRingPaint.strokeWidth = dpF(2.8f)
+                        accentRingPaint.strokeWidth = dpF(1.8f)
+                        accentRingPaint.alpha = if (reducedMotion) 92 else (55 + (75 * breath)).roundToInt()
+                        canvas.drawCircle(cx, cy, haloR, accentRingPaint)
                     }
-                    SessionStatus.SPEAKING -> if (!reducedMotion) {
+                    SessionStatus.SPEAKING -> {
+                        // Slow gentle soft glow halo (65..125), no expanding ripples.
                         accentRingPaint.color = amberColor
-                        val r1 = coreR + (maxR - coreR) * phase
-                        accentRingPaint.alpha = ((1f - phase) * 215).roundToInt().coerceIn(0, 255)
-                        canvas.drawCircle(cx, cy, r1, accentRingPaint)
-                        val p2 = (phase + 0.5f) % 1f
-                        val r2 = coreR + (maxR - coreR) * p2
-                        accentRingPaint.alpha = ((1f - p2) * 185).roundToInt().coerceIn(0, 255)
-                        canvas.drawCircle(cx, cy, r2, accentRingPaint)
+                        accentRingPaint.strokeWidth = dpF(2.2f)
+                        accentRingPaint.alpha = if (reducedMotion) 95 else (65 + (60 * breath)).roundToInt()
+                        canvas.drawCircle(cx, cy, haloR, accentRingPaint)
                     }
                     SessionStatus.PAUSED, SessionStatus.DISCONNECTED -> Unit
                 }
@@ -1351,9 +1671,8 @@ class HighlightOverlayManager(
                     for (i in -1..1) {
                         val angle = (phase * Math.PI * 2.0) - ((i + 1) * (Math.PI * 2.0 / 3.0))
                         val wave = if (reducedMotion) 0.5f else ((sin(angle).toFloat() + 1f) * 0.5f)
-                        val dy = if (reducedMotion) 0f else -dpF(2.8f) * wave
-                        iconFillPaint.alpha = if (reducedMotion) 235 else (145 + (110 * wave)).roundToInt()
-                        canvas.drawCircle(cx + i * spacing, cy + dy, dotR, iconFillPaint)
+                        iconFillPaint.alpha = if (reducedMotion) 220 else (155 + (95 * wave)).roundToInt()
+                        canvas.drawCircle(cx + i * spacing, cy, dotR, iconFillPaint)
                     }
                     iconFillPaint.alpha = 255
                 }
@@ -1363,7 +1682,7 @@ class HighlightOverlayManager(
                     val baseHeights = floatArrayOf(7.5f, 13.5f, 7.5f)
                     for (i in -1..1) {
                         val angle = (phase * Math.PI * 2.0) + ((i + 1) * 1.1)
-                        val scale = if (reducedMotion) 1f else (0.65f + 0.55f * ((sin(angle).toFloat() + 1f) * 0.5f))
+                        val scale = if (reducedMotion) 1f else (0.85f + 0.20f * ((sin(angle).toFloat() + 1f) * 0.5f))
                         val h = dpF(baseHeights[i + 1] * scale)
                         val bx = cx + i * spacing
                         ovalRect.set(bx - barW / 2f, cy - h / 2f, bx + barW / 2f, cy + h / 2f)

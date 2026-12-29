@@ -1,3 +1,35 @@
+import {
+  AudioFormatCode,
+  ExpiryPolicyCode,
+  NarrationCategoryCode,
+  decodeAudioEnvelope,
+  pcmDurationMs,
+} from "./audioEnvelope";
+
+const TARGET_LEAD_MIN_MS = 40;
+const MAX_LEAD_BUFFER_MS = 200;
+const MAX_CANCELLED_IDS = 64;
+
+function nowMonotonicMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+export interface AudioLiveState {
+  goalRev?: number;
+  screenRev?: number;
+}
+
+export interface AudioDiagnostics {
+  bufferedMs: number;
+  chunksReceived: number;
+  chunksPlayed: number;
+  stalePacketsRejected: number;
+  cancelledUtterances: number;
+  underruns: number;
+}
+
 /**
  * Pure, testable playback generation guard.
  * Guarantees that any queued PCM audio or browser speechSynthesis utterance
@@ -297,6 +329,17 @@ export class SaathiAudioPipeline {
   private nextPlayTime = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
 
+  // Time-bounded jitter buffer telemetry (monotonic performance.now())
+  private chunksReceived = 0;
+  private chunksPlayed = 0;
+  private stalePacketsRejected = 0;
+  private cancelledUtterances = 0;
+  private underruns = 0;
+  private bufferedUntilMs = 0;
+  private activeUtteranceGen: number | null = null;
+  private activeNarrationId = "";
+  private cancelledNarrationIds = new Set<string>();
+
   // Deterministic SpeechRecognition state
   private recognition: SpeechRecognitionLike | null = null;
   private recognitionWanted = false;
@@ -556,6 +599,159 @@ export class SaathiAudioPipeline {
     src.start(startAt);
   }
 
+  /**
+   * Decodes a `SAAT` v1 binary audio frame (or legacy raw PCM frame),
+   * validates freshness against playback generation and live revisions without
+   * rewriting the packet's generation, and enforces a <= 200 ms scheduled lead cap.
+   */
+  enqueueAudioFrame(frame: ArrayBuffer, liveState?: AudioLiveState): boolean {
+    this.chunksReceived += 1;
+    const env = decodeAudioEnvelope(frame);
+    if (!env) {
+      this.stalePacketsRejected += 1;
+      return false;
+    }
+
+    // Never assign the receiver's current playbackGeneration to a framed packet.
+    const packetGen = env.isLegacyRaw ? this.guard.generation : env.playbackGeneration;
+    if (!this.guard.isCurrent(packetGen)) {
+      this.stalePacketsRejected += 1;
+      return false;
+    }
+
+    if (!env.isLegacyRaw) {
+      if (env.narrationId && this.cancelledNarrationIds.has(env.narrationId)) {
+        this.stalePacketsRejected += 1;
+        return false;
+      }
+
+      if (liveState?.goalRev !== undefined && env.goalRevision !== liveState.goalRev) {
+        this.stalePacketsRejected += 1;
+        return false;
+      }
+
+      const survivesScreenChange =
+        env.expiryPolicy === ExpiryPolicyCode.NEVER ||
+        env.expiryPolicy === ExpiryPolicyCode.ON_GOAL_CHANGE ||
+        env.expiryPolicy === ExpiryPolicyCode.ON_MODE_CHANGE ||
+        env.narrationCategory === NarrationCategoryCode.SAFETY_WARNING ||
+        env.narrationCategory === NarrationCategoryCode.CLARIFICATION ||
+        env.narrationCategory === NarrationCategoryCode.TASK_COMPLETION;
+
+      if (
+        !survivesScreenChange &&
+        liveState?.screenRev !== undefined &&
+        env.sourceScreenVersion < liveState.screenRev
+      ) {
+        this.stalePacketsRejected += 1;
+        return false;
+      }
+    }
+
+    if (
+      !env.isLegacyRaw &&
+      this.activeUtteranceGen === packetGen &&
+      this.activeNarrationId &&
+      env.narrationId &&
+      env.narrationId !== this.activeNarrationId
+    ) {
+      this.stopAllOutput();
+    }
+
+    const sampleRate =
+      env.audioFormat === AudioFormatCode.PCM_16K_MONO_S16LE ? 16000 : 24000;
+    const durationMs = pcmDurationMs(env.pcm.byteLength, sampleRate);
+    if (durationMs <= 0) {
+      return false;
+    }
+
+    const now = nowMonotonicMs();
+    const currentBufferedMs = Math.max(0, this.bufferedUntilMs - now);
+    if (
+      this.chunksPlayed > 0 &&
+      currentBufferedMs === 0 &&
+      this.activeUtteranceGen === packetGen &&
+      env.sequenceNumber > 0
+    ) {
+      this.underruns += 1;
+    }
+
+    const leadMs = Math.min(
+      MAX_LEAD_BUFFER_MS,
+      Math.max(TARGET_LEAD_MIN_MS, currentBufferedMs)
+    );
+    this.bufferedUntilMs = Math.min(now + MAX_LEAD_BUFFER_MS, now + leadMs + durationMs);
+    this.activeUtteranceGen = packetGen;
+    this.activeNarrationId = env.narrationId;
+    this.chunksPlayed += 1;
+
+    if (typeof AudioContext === "undefined") {
+      return true;
+    }
+
+    if (!this.playbackCtx) {
+      this.playbackCtx = new AudioContext({ sampleRate: 24000 });
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    }
+    const ctx = this.playbackCtx;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => undefined);
+    }
+
+    const pcmCopy = new ArrayBuffer(env.pcm.byteLength);
+    new Uint8Array(pcmCopy).set(env.pcm);
+    const floats = pcm16LeToFloat32(pcmCopy);
+    if (floats.length === 0) {
+      return false;
+    }
+
+    const audioBuffer = ctx.createBuffer(1, floats.length, sampleRate);
+    audioBuffer.copyToChannel(floats, 0);
+
+    // Final gate immediately before starting playback.
+    if (!this.guard.isCurrent(packetGen)) {
+      this.stalePacketsRejected += 1;
+      return false;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(ctx.destination);
+
+    const minStart = ctx.currentTime + TARGET_LEAD_MIN_MS / 1000;
+    const maxStart = ctx.currentTime + MAX_LEAD_BUFFER_MS / 1000;
+    const startAt = Math.min(maxStart, Math.max(minStart, this.nextPlayTime));
+    this.nextPlayTime = Math.min(
+      ctx.currentTime + MAX_LEAD_BUFFER_MS / 1000,
+      startAt + audioBuffer.duration
+    );
+    this.activeSources.add(src);
+    src.onended = () => {
+      this.activeSources.delete(src);
+      try {
+        src.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
+    };
+    src.start(startAt);
+    return true;
+  }
+
+  /** Returns privacy-safe jitter buffer telemetry (zero audio/transcript content). */
+  getAudioDiagnostics(): AudioDiagnostics {
+    const now = nowMonotonicMs();
+    const bufferedMs = Math.max(0, Math.min(MAX_LEAD_BUFFER_MS, this.bufferedUntilMs - now));
+    return {
+      bufferedMs: Math.round(bufferedMs * 100) / 100,
+      chunksReceived: this.chunksReceived,
+      chunksPlayed: this.chunksPlayed,
+      stalePacketsRejected: this.stalePacketsRejected,
+      cancelledUtterances: this.cancelledUtterances,
+      underruns: this.underruns,
+    };
+  }
+
   private applyVoiceToUtterance(
     utterance: SpeechSynthesisUtterance,
     locale: string,
@@ -633,6 +829,23 @@ export class SaathiAudioPipeline {
   }
 
   stopAllOutput(): void {
+    const hadActiveAudio =
+      this.activeSources.size > 0 || this.bufferedUntilMs > nowMonotonicMs();
+    if (hadActiveAudio) {
+      this.cancelledUtterances += 1;
+      if (this.activeNarrationId) {
+        this.cancelledNarrationIds.add(this.activeNarrationId);
+        while (this.cancelledNarrationIds.size > MAX_CANCELLED_IDS) {
+          const oldest = this.cancelledNarrationIds.values().next().value;
+          if (oldest === undefined) break;
+          this.cancelledNarrationIds.delete(oldest);
+        }
+      }
+    }
+    this.bufferedUntilMs = 0;
+    this.activeUtteranceGen = null;
+    this.activeNarrationId = "";
+
     // Stop all queued 24 kHz PCM sources.
     for (const src of this.activeSources) {
       try {

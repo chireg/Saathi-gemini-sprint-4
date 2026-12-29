@@ -88,6 +88,11 @@ class SaathiWsClient(
     interface Listener {
         fun onOpen()
         fun onServerMessage(message: ServerMessage)
+        /**
+         * Strictly non-blocking binary WebSocket receive callback.
+         * Passes exact raw frame bytes (SAAT v1 envelope or legacy PCM24k) without re-stamping
+         * any playback generation.
+         */
         fun onAudioChunk(pcm24kLeMono: ByteArray)
         fun onClosed(reason: String)
         fun onFailure(message: String)

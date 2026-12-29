@@ -18,14 +18,23 @@ import uuid
 
 class NarrationCategory(str, Enum):
     INITIAL_ACK = "INITIAL_ACK"
+    INITIAL_ACKNOWLEDGMENT = "INITIAL_ACK"
     MILESTONE_UPDATE = "MILESTONE_UPDATE"
     PROGRESS_UPDATE = "PROGRESS_UPDATE"
+    ACTION_PROGRESS = "PROGRESS_UPDATE"
+    ACTION_RESULT = "ACTION_RESULT"
     CLARIFICATION = "CLARIFICATION"
     HUMAN_INTERVENTION = "HUMAN_INTERVENTION"
     ERROR_RECOVERY = "ERROR_RECOVERY"
     SAFETY_WARNING = "SAFETY_WARNING"
     VERIFIED_COMPLETION = "VERIFIED_COMPLETION"
+    TASK_COMPLETION = "VERIFIED_COMPLETION"
     GUIDE_STEP = "GUIDE_STEP"
+    GUIDE_INSTRUCTION = "GUIDE_STEP"
+    USER_REQUESTED_REPEAT = "USER_REQUESTED_REPEAT"
+
+    def to_envelope_category_code(self) -> int:
+        return to_envelope_category_code(self)
 
 
 class NarrationPriority(IntEnum):
@@ -41,6 +50,75 @@ class ExpiryPolicy(str, Enum):
     ON_GOAL_CHANGE = "ON_GOAL_CHANGE"
     ON_MODE_CHANGE = "ON_MODE_CHANGE"
     TTL_ONLY = "TTL_ONLY"
+    NEVER = "NEVER"
+
+    def to_envelope_expiry_code(self) -> int:
+        return to_envelope_expiry_code(self)
+
+
+_ENVELOPE_CATEGORY_CODES: dict[NarrationCategory, int] = {
+    NarrationCategory.INITIAL_ACK: 1,
+    NarrationCategory.PROGRESS_UPDATE: 2,
+    NarrationCategory.MILESTONE_UPDATE: 2,
+    NarrationCategory.ACTION_RESULT: 3,
+    NarrationCategory.GUIDE_STEP: 4,
+    NarrationCategory.CLARIFICATION: 5,
+    NarrationCategory.HUMAN_INTERVENTION: 5,
+    NarrationCategory.ERROR_RECOVERY: 6,
+    NarrationCategory.SAFETY_WARNING: 7,
+    NarrationCategory.VERIFIED_COMPLETION: 8,
+    NarrationCategory.USER_REQUESTED_REPEAT: 9,
+}
+
+_ENVELOPE_EXPIRY_CODES: dict[ExpiryPolicy, int] = {
+    ExpiryPolicy.ON_ACTION_COMPLETE: 1,
+    ExpiryPolicy.ON_SCREEN_CHANGE: 2,
+    ExpiryPolicy.ON_GOAL_CHANGE: 3,
+    ExpiryPolicy.ON_MODE_CHANGE: 4,
+    ExpiryPolicy.TTL_ONLY: 5,
+    ExpiryPolicy.NEVER: 5,
+}
+
+
+def to_envelope_category_code(category: NarrationCategory | str) -> int:
+    """Map any NarrationCategory (legacy or v1 alias) to locked SAAT v1 code 1..9."""
+    if isinstance(category, NarrationCategory):
+        return _ENVELOPE_CATEGORY_CODES.get(category, 2)
+    key = (category or "").strip().upper()
+    alias_map: dict[str, int] = {
+        "INITIAL_ACK": 1,
+        "INITIAL_ACKNOWLEDGMENT": 1,
+        "PROGRESS_UPDATE": 2,
+        "ACTION_PROGRESS": 2,
+        "MILESTONE_UPDATE": 2,
+        "ACTION_RESULT": 3,
+        "GUIDE_STEP": 4,
+        "GUIDE_INSTRUCTION": 4,
+        "CLARIFICATION": 5,
+        "HUMAN_INTERVENTION": 5,
+        "ERROR_RECOVERY": 6,
+        "SAFETY_WARNING": 7,
+        "VERIFIED_COMPLETION": 8,
+        "TASK_COMPLETION": 8,
+        "USER_REQUESTED_REPEAT": 9,
+    }
+    return alias_map.get(key, 2)
+
+
+def to_envelope_expiry_code(policy: ExpiryPolicy | str) -> int:
+    """Map any ExpiryPolicy to locked SAAT v1 code 1..5."""
+    if isinstance(policy, ExpiryPolicy):
+        return _ENVELOPE_EXPIRY_CODES.get(policy, 1)
+    key = (policy or "").strip().upper()
+    alias_map: dict[str, int] = {
+        "ON_ACTION_COMPLETE": 1,
+        "ON_SCREEN_CHANGE": 2,
+        "ON_GOAL_CHANGE": 3,
+        "ON_MODE_CHANGE": 4,
+        "TTL_ONLY": 5,
+        "NEVER": 5,
+    }
+    return alias_map.get(key, 1)
 
 
 PRESERVED_ON_SCREEN_CHANGE_CATEGORIES: frozenset[NarrationCategory] = frozenset(
@@ -49,6 +127,15 @@ PRESERVED_ON_SCREEN_CHANGE_CATEGORIES: frozenset[NarrationCategory] = frozenset(
         NarrationCategory.CLARIFICATION,
         NarrationCategory.HUMAN_INTERVENTION,
         NarrationCategory.VERIFIED_COMPLETION,
+        NarrationCategory.USER_REQUESTED_REPEAT,
+    }
+)
+
+CRITICAL_INTERRUPT_CATEGORIES: frozenset[NarrationCategory] = frozenset(
+    {
+        NarrationCategory.SAFETY_WARNING,
+        NarrationCategory.VERIFIED_COMPLETION,
+        NarrationCategory.ERROR_RECOVERY,
     }
 )
 
@@ -58,8 +145,148 @@ REPLACEABLE_CATEGORIES: frozenset[NarrationCategory] = frozenset(
         NarrationCategory.GUIDE_STEP,
         NarrationCategory.INITIAL_ACK,
         NarrationCategory.MILESTONE_UPDATE,
+        NarrationCategory.ACTION_RESULT,
     }
 )
+
+_RAW_ID_OR_DEBUG_RE = re.compile(
+    r"(?:\b(?:el|ctrl|elem|node|view|btn|chk|txt|id)[_-]?[a-z0-9]*\d[a-z0-9_-]*\b"
+    r"|\b[a-z0-9_.]+:id/[a-z0-9_]+\b"
+    r"|\{[^}]*\}"
+    r"|\[[^\]]*\]"
+    r"|\b(?:debug|payload|tool_call|screenversion|guidancerev|playbackgen)\b)",
+    re.IGNORECASE,
+)
+
+
+def _locale_lang(locale: str | None) -> str:
+    low = (locale or "en-IN").strip().lower()
+    if low.startswith("hi"):
+        return "hi"
+    if low.startswith("te"):
+        return "te"
+    return "en"
+
+
+def _sanitize_spoken_fragment(value: str | None, *, max_len: int = 48) -> str:
+    """Strip raw element IDs, tool payloads, and debug tokens before speech."""
+    if not value:
+        return ""
+    cleaned = _RAW_ID_OR_DEBUG_RE.sub("", value)
+    cleaned = _WS_RE.sub(" ", cleaned).strip(" ,.;:-_")
+    return cleaned[:max_len].strip()
+
+
+def build_action_result_narration(
+    action: str,
+    *,
+    executed: bool,
+    app_name: str | None = None,
+    target_label: str | None = None,
+    locale: str = "en-IN",
+) -> str | None:
+    """Concise result-oriented speech when an action completes before progress speech starts.
+
+    Never emits raw element IDs, tool payloads, or debug tokens.
+    """
+    norm = (action or "").strip().lower()
+    lang = _locale_lang(locale)
+    clean_app = _sanitize_spoken_fragment(app_name)
+    clean_lbl = _sanitize_spoken_fragment(target_label)
+    lbl_low = clean_lbl.lower()
+
+    if not executed:
+        if norm == "open_app" and clean_app:
+            if lang == "hi":
+                return f"{clean_app} नहीं खुल पाया।"
+            if lang == "te":
+                return f"{clean_app} తెరవలేకపోయాను."
+            return f"Could not open {clean_app}."
+        if clean_lbl:
+            if lang == "hi":
+                return f"{clean_lbl} पूरा नहीं हो पाया।"
+            if lang == "te":
+                return f"{clean_lbl} పూర్తి కాలేదు."
+            return f"Could not complete {clean_lbl}."
+        if lang == "hi":
+            return "यह कदम पूरा नहीं हो पाया।"
+        if lang == "te":
+            return "ఈ అడుగు పూర్తి కాలేదు."
+        return "Could not complete that step."
+
+    if norm == "open_app" and clean_app:
+        if lang == "hi":
+            return f"{clean_app} खोल दिया है।"
+        if lang == "te":
+            return f"{clean_app} తెరిచాను."
+        return f"Opened {clean_app}."
+
+    if norm == "type_text":
+        if any(k in lbl_low for k in ("start", "origin", "pickup", "from")):
+            if lang == "hi":
+                return "शुरुआती जगह दर्ज कर दी है।"
+            if lang == "te":
+                return "ప్రారంభ స్థలాన్ని నమోదు చేశాను."
+            return "Set your starting point."
+        if lang == "hi":
+            return "खोज दर्ज कर दी है।"
+        if lang == "te":
+            return "శోధనను నమోదు చేశాను."
+        return "Entered the search details."
+
+    if norm == "tap":
+        if "walk" in lbl_low:
+            if lang == "hi":
+                return "पैदल चलने का रास्ता चुन लिया है।"
+            if lang == "te":
+                return "నడక మార్గాన్ని ఎంచుకున్నాను."
+            return "Selected walking directions."
+        if "driv" in lbl_low:
+            if lang == "hi":
+                return "गाड़ी का रास्ता चुन लिया है।"
+            if lang == "te":
+                return "డ్రైవింగ్ మార్గాన్ని ఎంచుకున్నాను."
+            return "Selected driving directions."
+        if any(k in lbl_low for k in ("transit", "bus", "metro")):
+            if lang == "hi":
+                return "बस या मेट्रो का रास्ता चुन लिया है।"
+            if lang == "te":
+                return "బస్సు లేదా మెట్రో మార్గాన్ని ఎంచుకున్నాను."
+            return "Selected transit directions."
+        if "direction" in lbl_low:
+            if lang == "hi":
+                return "रास्ता खोल दिया है।"
+            if lang == "te":
+                return "మార్గాలను తెరిచాను."
+            return "Opened directions."
+        if any(k in lbl_low for k in ("start location", "your location", "origin")):
+            if lang == "hi":
+                return "शुरुआती जगह बदल दी है।"
+            if lang == "te":
+                return "ప్రారంభ స్థలాన్ని మార్చాను."
+            return "Updated your starting location."
+        generic_fillers = {"tap", "button", "working", "working…", "ok", "item", "list", "continue"}
+        if clean_lbl and len(clean_lbl) >= 2 and lbl_low not in generic_fillers:
+            if lang == "hi":
+                return f"{clean_lbl} चुन लिया है।"
+            if lang == "te":
+                return f"{clean_lbl} ఎంచుకున్నాను."
+            return f"Tapped {clean_lbl}."
+
+    if norm == "adjust_slider":
+        if clean_lbl:
+            if lang == "hi":
+                return f"{clean_lbl} समायोजित कर दिया है।"
+            if lang == "te":
+                return f"{clean_lbl} సర్దుబాటు చేశాను."
+            return f"Adjusted {clean_lbl}."
+        if lang == "hi":
+            return "स्लाइडर समायोजित कर दिया है।"
+        if lang == "te":
+            return "స్లైడర్ సర్దుబాటు చేశాను."
+        return "Adjusted the slider."
+
+    return None
 
 ROUTINE_AUTO_ACTIONS: frozenset[str] = frozenset(
     {
@@ -174,48 +401,123 @@ class NarrationCoordinator:
         target_label: str | None = None,
         cue_label: str | None = None,
         prev_milestone_group: str | None = None,
+        locale: str = "en-IN",
     ) -> tuple[str | None, str | None]:
         """Prepare concise milestone narration during planning while grouping low-level gestures."""
         norm = (action or "").strip().lower()
-        lbl = (target_label or cue_label or "").strip()
+        lang = _locale_lang(locale)
+        lbl = _sanitize_spoken_fragment(target_label or cue_label, max_len=64)
         lbl_low = lbl.lower()
 
         if norm == "open_app" and app_name and app_name.strip():
-            clean_app = app_name.strip()[:48]
+            clean_app = _sanitize_spoken_fragment(app_name, max_len=48)
+            if not clean_app:
+                return None, prev_milestone_group
             group = f"open_app:{clean_app.lower()}"
             if prev_milestone_group == group:
                 return None, group
+            if lang == "hi":
+                return f"{clean_app} खोल रहा हूँ।", group
+            if lang == "te":
+                return f"{clean_app} తెరుస్తున్నాను.", group
             return f"Opening {clean_app}.", group
 
         if norm == "type_text" and text and text.strip():
-            clean_text = text.strip()[:48]
+            clean_text = _sanitize_spoken_fragment(text, max_len=48)
+            if not clean_text:
+                return None, prev_milestone_group
             group = f"type:{clean_text.lower()}"
             if prev_milestone_group == group:
                 return None, group
             if any(k in lbl_low for k in ("start", "origin", "pickup", "from")):
+                if lang == "hi":
+                    return f"शुरुआती जगह {clean_text} सेट कर रहा हूँ।", group
+                if lang == "te":
+                    return f"ప్రారంభ స్థలాన్ని {clean_text} గా సెట్ చేస్తున్నాను.", group
                 return f"Setting starting point to {clean_text}.", group
+            if lang == "hi":
+                return f"{clean_text} खोज रहा हूँ।", group
+            if lang == "te":
+                return f"{clean_text} కోసం వెతుకుతున్నాను.", group
             return f"Looking for {clean_text}.", group
 
         if norm == "tap":
             if "walk" in lbl_low:
                 group = "milestone:mode_walk"
-                return (None, group) if prev_milestone_group == group else ("Selecting walking directions.", group)
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return "पैदल चलने का रास्ता चुन रहा हूँ।", group
+                if lang == "te":
+                    return "నడక మార్గాన్ని ఎంచుకుంటున్నాను.", group
+                return "Selecting walking directions.", group
             if "driv" in lbl_low:
                 group = "milestone:mode_drive"
-                return (None, group) if prev_milestone_group == group else ("Selecting driving directions.", group)
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return "गाड़ी का रास्ता चुन रहा हूँ।", group
+                if lang == "te":
+                    return "డ్రైవింగ్ మార్గాన్ని ఎంచుకుంటున్నాను.", group
+                return "Selecting driving directions.", group
             if any(k in lbl_low for k in ("transit", "bus", "metro")):
                 group = "milestone:mode_transit"
-                return (None, group) if prev_milestone_group == group else ("Selecting transit directions.", group)
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return "बस या मेट्रो का रास्ता चुन रहा हूँ।", group
+                if lang == "te":
+                    return "బస్సు లేదా మెట్రో మార్గాన్ని ఎంచుకుంటున్నాను.", group
+                return "Selecting transit directions.", group
             if "direction" in lbl_low:
                 group = "milestone:directions"
-                return (None, group) if prev_milestone_group == group else ("Opening directions.", group)
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return "रास्ता खोल रहा हूँ।", group
+                if lang == "te":
+                    return "మార్గాలను తెరుస్తున్నాను.", group
+                return "Opening directions.", group
             if any(k in lbl_low for k in ("start location", "your location", "origin")):
                 group = "milestone:origin"
-                return (None, group) if prev_milestone_group == group else ("Changing your starting location.", group)
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return "आपकी शुरुआती जगह बदल रहा हूँ।", group
+                if lang == "te":
+                    return "మీ ప్రారంభ స్థలాన్ని మారుస్తున్నాను.", group
+                return "Changing your starting location.", group
+            generic_fillers = {"tap", "button", "working", "working…", "ok", "item", "list", "continue"}
+            if lbl and len(lbl) >= 2 and lbl_low not in generic_fillers:
+                group = f"tap:{lbl_low}"
+                if prev_milestone_group == group:
+                    return None, group
+                if lang == "hi":
+                    return f"{lbl} पर टैप कर रहा हूँ।", group
+                if lang == "te":
+                    return f"{lbl} పై ట్యాప్ చేస్తున్నాను.", group
+                return f"Tapping {lbl}.", group
             return None, prev_milestone_group
 
         # Rapid low-level gestures (scroll, swipe, slider, back, home, long_press) stay grouped/silent.
         return None, prev_milestone_group
+
+    def build_action_result_narration(
+        self,
+        action: str,
+        *,
+        executed: bool,
+        app_name: str | None = None,
+        target_label: str | None = None,
+        locale: str = "en-IN",
+    ) -> str | None:
+        return build_action_result_narration(
+            action,
+            executed=executed,
+            app_name=app_name,
+            target_label=target_label,
+            locale=locale,
+        )
 
     def is_still_relevant(
         self, req: NarrationRequest, live_state: NarrationLiveState
@@ -230,21 +532,26 @@ class NarrationCoordinator:
         if req.session_generation != live_state.session_generation:
             return False, "stale_session_generation"
 
-        # Completion narrations are allowed for the goal that just completed.
+        # Completion narrations are allowed for the goal that just completed and
+        # survive expected screen transitions while still within TTL.
         if req.category == NarrationCategory.VERIFIED_COMPLETION:
             if req.goal_revision < live_state.goal_revision:
                 return False, "stale_goal_revision"
-            if (live_state.now_mono - req.creation_timestamp) > req.ttl_seconds:
+            if (
+                req.expiry_policy != ExpiryPolicy.NEVER
+                and (live_state.now_mono - req.creation_timestamp) > req.ttl_seconds
+            ):
                 return False, "ttl_expired"
             return True, "relevant"
 
         if req.goal_revision != live_state.goal_revision:
             return False, "stale_goal_revision"
 
-        # If this goal has already completed, drop non-completion narrations.
+        # If this goal has already completed, drop non-completion/non-safety narrations.
         if (
             live_state.completed_goal_rev >= 0
             and live_state.completed_goal_rev == req.goal_revision
+            and req.category != NarrationCategory.SAFETY_WARNING
         ):
             return False, "goal_already_completed"
 
@@ -254,7 +561,10 @@ class NarrationCoordinator:
             ):
                 return False, "mode_changed"
 
-        if req.expiry_policy == ExpiryPolicy.ON_ACTION_COMPLETE:
+        if (
+            req.expiry_policy == ExpiryPolicy.ON_ACTION_COMPLETE
+            and req.category not in PRESERVED_ON_SCREEN_CHANGE_CATEGORIES
+        ):
             if req.action_id and req.action_id in live_state.completed_action_ids:
                 return False, "action_completed"
             if live_state.screen_revision > req.screen_revision:
@@ -281,7 +591,10 @@ class NarrationCoordinator:
         ):
             return False, "task_changed"
 
-        if (live_state.now_mono - req.creation_timestamp) > req.ttl_seconds:
+        if (
+            req.expiry_policy != ExpiryPolicy.NEVER
+            and (live_state.now_mono - req.creation_timestamp) > req.ttl_seconds
+        ):
             return False, "ttl_expired"
 
         return True, "relevant"

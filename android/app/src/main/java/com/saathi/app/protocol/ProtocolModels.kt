@@ -320,6 +320,7 @@ data class StartMessage(
     val micAvailable: Boolean,
     val goal: GoalSpec? = null,
     val mode: AgentMode = AgentMode.AUTO,
+    val audioFrameProtocol: Int = 0,
 ) : ClientMessage()
 
 @Serializable
@@ -675,6 +676,7 @@ data class SessionReadyMessage(
     val audioInHz: Int,
     val audioOutHz: Int,
     val fixtureMode: Boolean = false,
+    val audioFrameProtocol: Int = 0,
 ) : ServerMessage()
 
 @Serializable

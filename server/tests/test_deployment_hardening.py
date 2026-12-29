@@ -916,3 +916,186 @@ async def test_deterministic_fallback_never_selects_start_navigation() -> None:
     finally:
         await ctrl.close()
 
+
+# ---------------------------------------------------------------------------
+# 7. /healthz authRequired, /api/auth/bootstrap, and fail-closed /api/auth/token
+# ---------------------------------------------------------------------------
+
+
+def test_healthz_auth_required_and_token_endpoint_stays_fail_closed() -> None:
+    local_cfg = Settings(_env_file=None, SAATHI_ENV="local", AUTH_REQUIRED=False)
+    assert local_cfg.redacted_summary()["authBootstrapEnabled"] is False
+    local_client = TestClient(create_app(local_cfg))
+    r_local = local_client.get("/healthz")
+    assert r_local.status_code == 200
+    assert r_local.json()["authRequired"] is False
+
+    # Staging with AUTH_REQUIRED=false still requires issuer key on /api/auth/token.
+    staging_cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="staging",
+        AUTH_REQUIRED=False,
+        ALLOWED_ORIGINS="https://staging.saathi.example",
+    )
+    staging_client = TestClient(create_app(staging_cfg))
+    r_staging_health = staging_client.get("/healthz")
+    assert r_staging_health.status_code == 200
+    assert r_staging_health.json()["authRequired"] is False
+    assert (
+        staging_client.post("/api/auth/token", json={"userId": "tester"}).status_code
+        == 401
+    )
+
+    # Production with AUTH_REQUIRED=true exposes authRequired=true and zero secrets.
+    prod_cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="production",
+        SAATHI_AGENT_MODE="deterministic",
+        AUTH_REQUIRED=True,
+        AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
+        ALLOWED_ORIGINS="https://saathi.example.com",
+    )
+    prod_client = TestClient(create_app(prod_cfg))
+    r_prod_health = prod_client.get("/healthz")
+    assert r_prod_health.status_code == 200
+    assert r_prod_health.json()["authRequired"] is True
+    assert _STRONG_SECRET not in r_prod_health.text
+    assert _ISSUER_KEY not in r_prod_health.text
+
+    assert (
+        prod_client.post("/api/auth/token", json={"userId": "tester"}).status_code
+        == 401
+    )
+    assert (
+        prod_client.post(
+            "/api/auth/token",
+            json={"userId": "tester"},
+            headers={"X-Saathi-Issuer-Key": "wrong-key"},
+        ).status_code
+        == 401
+    )
+    ok_tok = prod_client.post(
+        "/api/auth/token",
+        json={"userId": "tester"},
+        headers={"X-Saathi-Issuer-Key": _ISSUER_KEY},
+    )
+    assert ok_tok.status_code == 200
+    assert ok_tok.json()["tokenType"] == "Bearer"
+
+
+def test_auth_bootstrap_unconfigured_invalid_and_valid_ws_session(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 1) Unconfigured AUTH_OIDC_AUDIENCE returns 501.
+    unconf_cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="production",
+        SAATHI_AGENT_MODE="deterministic",
+        AUTH_REQUIRED=True,
+        AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
+        ALLOWED_ORIGINS="https://saathi.example.com",
+        AUTH_OIDC_AUDIENCE="",
+    )
+    assert unconf_cfg.auth_oidc_audience is None
+    assert unconf_cfg.redacted_summary()["authBootstrapEnabled"] is False
+    unconf_client = TestClient(create_app(unconf_cfg))
+    r_501 = unconf_client.post("/api/auth/bootstrap", json={"idToken": "dummy-id-token"})
+    assert r_501.status_code == 501
+    assert r_501.json() == {
+        "error": "AUTH_BOOTSTRAP_UNCONFIGURED",
+        "message": "External identity provider not configured.",
+    }
+
+    # 2) Configured AUTH_OIDC_AUDIENCE.
+    audience = "saathi-web-client.apps.googleusercontent.com"
+    cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="production",
+        SAATHI_AGENT_MODE="deterministic",
+        AUTH_REQUIRED=True,
+        AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
+        ALLOWED_ORIGINS="https://saathi.example.com",
+        AUTH_OIDC_AUDIENCE=audience,
+    )
+    assert cfg.redacted_summary()["authBootstrapEnabled"] is True
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    # Extra fields rejected (extra="forbid").
+    r_extra = client.post(
+        "/api/auth/bootstrap", json={"idToken": "abc", "unexpected": "x"}
+    )
+    assert r_extra.status_code == 422
+
+    raw_secret_id_token = "super-sensitive-oidc-id-token-value"
+    caplog.clear()
+
+    # Invalid token variants -> 401 AUTH_INVALID without logging the token.
+    bad_verifiers = [
+        lambda _tok, _aud: None,
+        lambda _tok, _aud: {"aud": "wrong-audience", "sub": "12345", "email_verified": "true"},
+        lambda _tok, _aud: {"aud": audience, "sub": "12345", "email_verified": "false"},
+        lambda _tok, _aud: {"aud": audience, "sub": ""},
+    ]
+    for verifier in bad_verifiers:
+        app.state.verify_id_token = verifier
+        r_bad = client.post(
+            "/api/auth/bootstrap", json={"idToken": raw_secret_id_token}
+        )
+        assert r_bad.status_code == 401
+        assert r_bad.json()["error"] == "AUTH_INVALID"
+        assert raw_secret_id_token not in r_bad.text
+        assert raw_secret_id_token not in caplog.text
+
+    # Valid verified ID token (sync hook) mints a working session token for /api/metrics and /ws.
+    async def _async_ok_verifier(tok: str, aud: str) -> dict[str, object] | None:
+        if tok == raw_secret_id_token and aud == audience:
+            return {
+                "aud": audience,
+                "sub": "109876543210987654321",
+                "email_verified": True,
+            }
+        return None
+
+    app.state.verify_id_token = _async_ok_verifier
+    r_ok = client.post("/api/auth/bootstrap", json={"idToken": raw_secret_id_token})
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert body["tokenType"] == "Bearer"
+    assert body["userId"] == "109876543210987654321"
+    assert body["scope"] == "session"
+    session_tok = body["token"]
+    assert raw_secret_id_token not in r_ok.text
+    assert raw_secret_id_token not in caplog.text
+
+    verified_claims = verify_token(session_tok, _STRONG_SECRET)
+    assert verified_claims.sub == "109876543210987654321"
+    assert verified_claims.scope == "session"
+
+    # Minted session token works for HTTP /api/metrics and WebSocket Sec-WebSocket-Protocol.
+    r_metrics = client.get(
+        "/api/metrics", headers={"Authorization": f"Bearer {session_tok}"}
+    )
+    assert r_metrics.status_code == 200
+
+    subproto = f"saathi.bearer.{session_tok}"
+    with client.websocket_connect(
+        "/ws",
+        subprotocols=[subproto],
+        headers={"origin": "https://saathi.example.com"},
+    ) as ws:
+        ws.send_json(
+            {
+                "type": "start",
+                "clientKind": "web_sim",
+                "locale": "en-IN",
+                "mode": "deterministic",
+            }
+        )
+        ready = ws.receive_json()
+        assert ready["type"] == "session_ready"
+
+

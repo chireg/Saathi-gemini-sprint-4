@@ -248,6 +248,7 @@ class StartMessage(StrictModel):
     micAvailable: bool = True
     goal: GoalSpec | None = None
     mode: StartMode = "auto"
+    audioFrameProtocol: int = Field(default=0, ge=0, le=1)
 
     @field_validator("locale")
     @classmethod
@@ -788,7 +789,7 @@ class AgentGuidanceMessage(StrictModel):
     verificationCriteria: str = Field(min_length=1, max_length=320)
     clarificationNeeded: bool = False
     clarificationQuestion: str | None = None
-    spokenInstruction: str = Field(min_length=1, max_length=400)
+    spokenInstruction: str = Field(default="", max_length=400)
     safetyClassification: SafetyClassification = "safe"
     screenVersion: int = Field(ge=0)
     guidanceRev: int = Field(ge=0)
@@ -923,6 +924,7 @@ class SessionReadyMessage(StrictModel):
     audioInHz: int = AUDIO_IN_HZ
     audioOutHz: int = AUDIO_OUT_HZ
     fixtureMode: bool = False
+    audioFrameProtocol: int = Field(default=0, ge=0, le=1)
 
 
 class StateMessage(StrictModel):

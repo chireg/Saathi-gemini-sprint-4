@@ -35,12 +35,24 @@ REPO_NAME="${REPO_NAME:-saathi-repo}"
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 SECRET_NAME="${SECRET_NAME:-saathi-gemini-api-key}"
 AUTH_SECRET_NAME="${AUTH_SECRET_NAME:-saathi-auth-secret}"
+TOKEN_ISSUER_SECRET_NAME="${TOKEN_ISSUER_SECRET_NAME:-saathi-token-issuer-key}"
 SAATHI_ENV="${SAATHI_ENV:-staging}"
-ALLOW_AUTO_MODE="${ALLOW_AUTO_MODE:-true}"
+ALLOW_AUTO_MODE="${ALLOW_AUTO_MODE:-false}"
 AUTH_REQUIRED="${AUTH_REQUIRED:-true}"
 SAATHI_AGENT_MODE="${SAATHI_AGENT_MODE:-gemini_live}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-https://YOUR_DOMAIN}"
-GEMINI_LIVE_MODEL="${GEMINI_LIVE_MODEL:-gemini-4-live}"
+GEMINI_LIVE_MODEL="${GEMINI_LIVE_MODEL:-gemini-live-1}"
+PRIMARY_AGENT_MODEL="${PRIMARY_AGENT_MODEL:-gemini-helium}"
+MAX_CONCURRENT_SESSIONS="${MAX_CONCURRENT_SESSIONS:-20}"
+MAX_LIVE_SESSIONS_PER_DAY="${MAX_LIVE_SESSIONS_PER_DAY:-50}"
+CLOUD_RUN_SERVICE_ACCOUNT="${CLOUD_RUN_SERVICE_ACCOUNT:-}"
+ENABLE_SESSION_RESUMPTION="${ENABLE_SESSION_RESUMPTION:-true}"
+TRUST_PROXY_HEADERS="${TRUST_PROXY_HEADERS:-true}"
+MIN_INSTANCES="${MIN_INSTANCES:-1}"
+MAX_INSTANCES="${MAX_INSTANCES:-1}"
+CONCURRENCY="${CONCURRENCY:-15}"
+MEMORY="${MEMORY:-1Gi}"
+CPU="${CPU:-2}"
 
 IMAGE_URI="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVICE_NAME}:${IMAGE_TAG}"
 
@@ -64,8 +76,40 @@ validate_deploy_env() {
     exit 1
   fi
   if [[ "${ALLOWED_ORIGINS}" == "https://YOUR_DOMAIN" ]]; then
+    if [[ "${SAATHI_ENV}" == "production" ]]; then
+      echo "Error: ALLOWED_ORIGINS cannot remain placeholder 'https://YOUR_DOMAIN' in production." >&2
+      exit 1
+    fi
     echo "Warning: ALLOWED_ORIGINS is still set to placeholder 'https://YOUR_DOMAIN'." >&2
   fi
+  if [[ "${SAATHI_AGENT_MODE}" == "gemini_live" && "${CONCURRENCY}" =~ ^[0-9]+$ && "${CONCURRENCY}" -gt 5 ]]; then
+    echo "Warning: CONCURRENCY=${CONCURRENCY} with SAATHI_AGENT_MODE=gemini_live exceeds the Gemini Live Free tier cap (gemini-live-1 Free tier: 5 concurrent sessions / 20 RPD vs Paid Tier 1: 100 concurrent / 5,000 RPD)." >&2
+  fi
+}
+
+resolve_runtime_sa() {
+  if [[ -n "${CLOUD_RUN_SERVICE_ACCOUNT}" ]]; then
+    echo "${CLOUD_RUN_SERVICE_ACCOUNT}"
+    return
+  fi
+  local project_number
+  project_number="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+  if [[ -z "${project_number}" ]]; then
+    echo "Error: Could not resolve project number for '${PROJECT_ID}' to determine default Cloud Run runtime service account." >&2
+    exit 1
+  fi
+  echo "${project_number}-compute@developer.gserviceaccount.com"
+}
+
+grant_secret_access() {
+  local name="$1"
+  local runtime_sa
+  runtime_sa="$(resolve_runtime_sa)"
+  echo "Granting roles/secretmanager.secretAccessor on '${name}' to '${runtime_sa}'..."
+  gcloud secrets add-iam-policy-binding "${name}" \
+    --member="serviceAccount:${runtime_sa}" \
+    --role="roles/secretmanager.secretAccessor" \
+    --quiet >/dev/null
 }
 
 ensure_repo() {
@@ -89,6 +133,7 @@ ensure_secret() {
   else
     echo "Secret '${name}' already exists."
   fi
+  grant_secret_access "${name}"
 }
 
 enable_apis_and_secret() {
@@ -104,6 +149,7 @@ enable_apis_and_secret() {
   ensure_repo
   if [[ "${AUTH_REQUIRED}" == "true" ]]; then
     ensure_secret "${AUTH_SECRET_NAME}" "HMAC AUTH_SECRET (>= 32 chars)"
+    ensure_secret "${TOKEN_ISSUER_SECRET_NAME}" "SAATHI_TOKEN_ISSUER_KEY (>= 24 chars)"
   fi
   if [[ "${SAATHI_AGENT_MODE}" == "gemini_live" ]]; then
     ensure_secret "${SECRET_NAME}" "GEMINI_API_KEY"
@@ -122,6 +168,7 @@ _build_secrets_arg() {
   fi
   if [[ "${AUTH_REQUIRED}" == "true" ]]; then
     parts+=("AUTH_SECRET=${AUTH_SECRET_NAME}:latest")
+    parts+=("SAATHI_TOKEN_ISSUER_KEY=${TOKEN_ISSUER_SECRET_NAME}:latest")
   fi
   local IFS=","
   echo "${parts[*]}"
@@ -129,7 +176,7 @@ _build_secrets_arg() {
 
 deploy_gemini_live() {
   require_configured
-  validate_deploy_env
+  SAATHI_AGENT_MODE=gemini_live validate_deploy_env
   local secrets_arg
   secrets_arg="$(_build_secrets_arg gemini_live)"
 
@@ -138,21 +185,24 @@ deploy_gemini_live() {
     --region="${REGION}" \
     --platform=managed \
     --allow-unauthenticated \
+    --session-affinity \
+    --cpu-boost \
     --port=8080 \
     --timeout=900 \
-    --concurrency=20 \
-    --max-instances=5 \
-    --min-instances=0 \
-    --memory=512Mi \
-    --cpu=1 \
+    --concurrency="${CONCURRENCY}" \
+    --max-instances="${MAX_INSTANCES}" \
+    --min-instances="${MIN_INSTANCES}" \
+    --memory="${MEMORY}" \
+    --cpu="${CPU}" \
+    ${CLOUD_RUN_SERVICE_ACCOUNT:+--service-account="${CLOUD_RUN_SERVICE_ACCOUNT}"} \
     ${secrets_arg:+--set-secrets="${secrets_arg}"} \
-    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},SAATHI_AGENT_MODE=gemini_live,ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS}"
+    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},PRIMARY_AGENT_MODEL=${PRIMARY_AGENT_MODEL},MAX_CONCURRENT_SESSIONS=${MAX_CONCURRENT_SESSIONS},MAX_LIVE_SESSIONS_PER_DAY=${MAX_LIVE_SESSIONS_PER_DAY},SAATHI_AGENT_MODE=gemini_live,ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS},ENABLE_SESSION_RESUMPTION=${ENABLE_SESSION_RESUMPTION:-true},TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}"
 }
 
 deploy_deterministic() {
   # Zero-key deployment: runs Local Voice (deterministic) mode without GEMINI_API_KEY.
   require_configured
-  validate_deploy_env
+  SAATHI_AGENT_MODE=deterministic validate_deploy_env
   local secrets_arg
   secrets_arg="$(_build_secrets_arg deterministic)"
 
@@ -161,15 +211,18 @@ deploy_deterministic() {
     --region="${REGION}" \
     --platform=managed \
     --allow-unauthenticated \
+    --session-affinity \
+    --cpu-boost \
     --port=8080 \
     --timeout=900 \
-    --concurrency=20 \
-    --max-instances=5 \
-    --min-instances=0 \
-    --memory=512Mi \
-    --cpu=1 \
+    --concurrency="${CONCURRENCY}" \
+    --max-instances="${MAX_INSTANCES}" \
+    --min-instances="${MIN_INSTANCES}" \
+    --memory="${MEMORY}" \
+    --cpu="${CPU}" \
+    ${CLOUD_RUN_SERVICE_ACCOUNT:+--service-account="${CLOUD_RUN_SERVICE_ACCOUNT}"} \
     ${secrets_arg:+--set-secrets="${secrets_arg}"} \
-    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},SAATHI_AGENT_MODE=deterministic,ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS}"
+    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},PRIMARY_AGENT_MODEL=${PRIMARY_AGENT_MODEL},MAX_CONCURRENT_SESSIONS=${MAX_CONCURRENT_SESSIONS},MAX_LIVE_SESSIONS_PER_DAY=${MAX_LIVE_SESSIONS_PER_DAY},SAATHI_AGENT_MODE=deterministic,ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS},ENABLE_SESSION_RESUMPTION=${ENABLE_SESSION_RESUMPTION:-true},TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}"
 }
 
 deploy_canary() {
@@ -185,15 +238,18 @@ deploy_canary() {
     --allow-unauthenticated \
     --no-traffic \
     --tag=candidate \
+    --session-affinity \
+    --cpu-boost \
     --port=8080 \
     --timeout=900 \
-    --concurrency=20 \
-    --max-instances=5 \
-    --min-instances=0 \
-    --memory=512Mi \
-    --cpu=1 \
+    --concurrency="${CONCURRENCY}" \
+    --max-instances="${MAX_INSTANCES}" \
+    --min-instances="${MIN_INSTANCES}" \
+    --memory="${MEMORY}" \
+    --cpu="${CPU}" \
+    ${CLOUD_RUN_SERVICE_ACCOUNT:+--service-account="${CLOUD_RUN_SERVICE_ACCOUNT}"} \
     ${secrets_arg:+--set-secrets="${secrets_arg}"} \
-    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},SAATHI_AGENT_MODE=${SAATHI_AGENT_MODE},ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS}"
+    --set-env-vars="SAATHI_ENV=${SAATHI_ENV},ALLOW_AUTO_MODE=${ALLOW_AUTO_MODE},AUTH_REQUIRED=${AUTH_REQUIRED},GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL},PRIMARY_AGENT_MODEL=${PRIMARY_AGENT_MODEL},MAX_CONCURRENT_SESSIONS=${MAX_CONCURRENT_SESSIONS},MAX_LIVE_SESSIONS_PER_DAY=${MAX_LIVE_SESSIONS_PER_DAY},SAATHI_AGENT_MODE=${SAATHI_AGENT_MODE},ALLOW_FIXTURE_MODE=false,ALLOWED_ORIGINS=${ALLOWED_ORIGINS},ENABLE_SESSION_RESUMPTION=${ENABLE_SESSION_RESUMPTION:-true},TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-true}"
 }
 
 promote_canary() {
@@ -232,6 +288,7 @@ teardown() {
   gcloud run services delete "${SERVICE_NAME}" --region="${REGION}" --quiet || true
   gcloud secrets delete "${SECRET_NAME}" --quiet || true
   gcloud secrets delete "${AUTH_SECRET_NAME}" --quiet || true
+  gcloud secrets delete "${TOKEN_ISSUER_SECRET_NAME}" --quiet || true
   gcloud artifacts docker images delete "${IMAGE_URI}" --delete-tags --quiet || true
   # To remove the entire repository if desired:
   # gcloud artifacts repositories delete "${REPO_NAME}" --location="${REGION}" --quiet

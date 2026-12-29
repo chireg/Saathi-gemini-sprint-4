@@ -89,14 +89,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Android 14/15 foreground microphone service (`foregroundServiceType="microphone"`).
@@ -113,14 +116,43 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
 
+    enum class VoiceOwner { NONE, PCM, TTS }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wsClient = SaathiWsClient(this)
-    private val vadGate = VadSilenceGate(rmsThreshold = 150.0, hangoverMs = 750L)
-    private val audioOutChannel = Channel<Pair<Int, ByteArray>>(
-        capacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    private val vadGate = VadSilenceGate(rmsThreshold = 150.0, hangoverMs = 1_800L)
+    private val jitterBuffer = AdaptiveJitterBuffer(
+        targetMinMs = AdaptiveJitterBuffer.DEFAULT_TARGET_MIN_MS,
+        targetMaxMs = AdaptiveJitterBuffer.DEFAULT_TARGET_MAX_MS,
+        // Gemini Live delivers 2-5s bursts faster than real time; keep startup at
+        // 40-100ms while absorbing full spoken turns without blacklisting active speech.
+        adaptiveMaxMs = LIVE_BURST_ADAPTIVE_MAX_MS,
+        maxWaitForTargetMs = 50L,
+        elapsedMsProvider = { SystemClock.elapsedRealtime() },
     )
+    private val playbackSignal = Channel<Unit>(capacity = Channel.CONFLATED)
+    private val playbackWorkerRunning = AtomicBoolean(false)
     private val playbackGen = AtomicInteger(0)
+    private val activeVoiceOwner = AtomicReference(VoiceOwner.NONE)
+    private val cancelledNarrationIds: MutableSet<String> = Collections.synchronizedSet(
+        object : LinkedHashSet<String>() {
+            override fun add(element: String): Boolean {
+                val added = super.add(element)
+                while (size > MAX_CANCELLED_NARRATION_IDS) {
+                    val iter = iterator()
+                    if (iter.hasNext()) {
+                        iter.next()
+                        iter.remove()
+                    }
+                }
+                return added
+            }
+        }
+    )
+    private val totalFramesWritten = AtomicLong(0L)
+    private val lastGenerationStartElapsedMs = AtomicLong(0L)
+    private val firstAudioRecordedForGen = AtomicInteger(-1)
+    private val playbackStartRecordedForGen = AtomicInteger(-1)
     private val micRunning = AtomicBoolean(false)
     private val userStopped = AtomicBoolean(false)
     private val reconnectAttempts = AtomicInteger(0)
@@ -132,7 +164,13 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
     private val ttsReady = AtomicBoolean(false)
 
     @Volatile
-    private var lastAudioWriteAtMs: Long = 0L
+    private var lastAudioWriteElapsedMs: Long = 0L
+
+    @Volatile
+    private var currentNarrationCategoryName: String = "NONE"
+
+    @Volatile
+    private var currentSourceScreenVersion: Int = 0
 
     private lateinit var audioManager: AudioManager
     private lateinit var networkMonitor: NetworkMonitor
@@ -307,6 +345,33 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                val wsUrl = intent.getStringExtra(EXTRA_WS_URL) ?: SaathiSessionState.wsUrl.value
+                val incomingAuthToken = intent.getStringExtra(EXTRA_AUTH_TOKEN)
+                val incomingLocale = intent.getStringExtra(EXTRA_LOCALE) ?: SaathiSessionState.locale.value
+                val voiceId = intent.getStringExtra(EXTRA_VOICE_ID) ?: SaathiSessionState.voiceId.value
+                val speechRate = if (intent.hasExtra(EXTRA_SPEECH_RATE)) {
+                    intent.getFloatExtra(EXTRA_SPEECH_RATE, SaathiSessionState.speechRate.value)
+                } else {
+                    SaathiSessionState.speechRate.value
+                }
+                if (SaathiSessionState.sessionActive.value &&
+                    wsClient.isConnected() &&
+                    activeWsUrl == wsUrl &&
+                    activeAuthToken == incomingAuthToken &&
+                    !sleptSocketClosed.get()
+                ) {
+                    if (SaathiSessionState.voiceId.value != voiceId ||
+                        kotlin.math.abs(SaathiSessionState.speechRate.value - speechRate) >= 0.001f
+                    ) {
+                        SaathiSessionState.setVoiceConfig(voiceId, speechRate)
+                    }
+                    if (SaathiSessionState.pausedReason.value != null &&
+                        !SaathiSessionState.privacyRestricted.value
+                    ) {
+                        resumeSession()
+                    }
+                    return START_NOT_STICKY
+                }
                 userStopped.set(false)
                 pausedByAudioFocus.set(false)
                 reconnectAttempts.set(0)
@@ -316,16 +381,9 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 sleepSocketIdleJob?.cancel()
                 sleepSocketIdleJob = null
                 sleptSocketClosed.set(false)
-                val wsUrl = intent.getStringExtra(EXTRA_WS_URL) ?: SaathiSessionState.wsUrl.value
                 activeWsUrl = wsUrl
-                activeAuthToken = intent.getStringExtra(EXTRA_AUTH_TOKEN)
-                activeLocale = intent.getStringExtra(EXTRA_LOCALE) ?: SaathiSessionState.locale.value
-                val voiceId = intent.getStringExtra(EXTRA_VOICE_ID) ?: SaathiSessionState.voiceId.value
-                val speechRate = if (intent.hasExtra(EXTRA_SPEECH_RATE)) {
-                    intent.getFloatExtra(EXTRA_SPEECH_RATE, SaathiSessionState.speechRate.value)
-                } else {
-                    SaathiSessionState.speechRate.value
-                }
+                activeAuthToken = incomingAuthToken
+                activeLocale = incomingLocale
                 SaathiSessionState.setWsUrl(wsUrl)
                 SaathiSessionState.setLocale(activeLocale)
                 SaathiSessionState.setVoiceConfig(voiceId, speechRate)
@@ -340,6 +398,14 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 }
 
                 SaathiSessionState.resetRevisions()
+                cancelledNarrationIds.clear()
+                jitterBuffer.reset()
+                activeVoiceOwner.set(VoiceOwner.NONE)
+                firstAudioRecordedForGen.set(-1)
+                playbackStartRecordedForGen.set(-1)
+                lastGenerationStartElapsedMs.set(SystemClock.elapsedRealtime())
+                currentNarrationCategoryName = "NONE"
+                currentSourceScreenVersion = 0
                 SaathiSessionState.setPaused(null)
                 SaathiSessionState.setSessionActive(true)
                 SaathiSessionState.transitionPhase(SessionPhase.CONNECTING, reason = "ws_connect")
@@ -366,6 +432,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
     fun previewVoice(text: String, localeTag: String, speechRate: Float = SaathiSessionState.speechRate.value) {
         if (!ttsReady.get() || text.isBlank()) return
         val engine = tts ?: return
+        acquireVoiceOwner(VoiceOwner.TTS)
         TtsVoiceMapper.applyToEngine(
             engine = engine,
             localeTag = localeTag,
@@ -438,6 +505,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 micAvailable = hasMicPermission() && !SaathiSessionState.micMutedForPrivacy.value,
                 goal = confirmedGoal,
                 mode = AgentMode.AUTO,
+                audioFrameProtocol = AudioEnvelope.AUDIO_FRAME_PROTOCOL_V1,
             )
         )
         SaathiSessionState.send(
@@ -459,12 +527,13 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             is SessionReadyMessage -> {
                 reconnectAttempts.set(0)
                 reconnectJob?.cancel()
-                interruptPlayback(playbackGen.incrementAndGet())
+                resetPlaybackForNewSession()
                 SaathiSessionState.resetActionDedupeHandler?.invoke()
                 SaathiSessionState.setReconnectingAttempt(0)
                 SaathiSessionState.setTypedError(null)
                 currentMode = message.mode
                 activeLocale = message.locale
+                SaathiSessionState.audioFrameProtocol.set(message.audioFrameProtocol)
                 SaathiSessionState.setMode(message.mode)
                 SaathiSessionState.setLocale(message.locale)
                 LanguageRegistry.saveLocale(this, message.locale)
@@ -510,7 +579,13 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                     (message.playbackGen > prevGen && reasonKey != null && shouldInterruptAudioForClearReason(reasonKey))
                 if (shouldInterrupt) {
                     interruptPlayback(maxOf(prevGen + 1, message.playbackGen))
+                    if (reasonKey == "goal_change" || reasonKey == "mode_switch") {
+                        SaathiSessionState.cancelPendingActionsHandler?.invoke(reasonKey)
+                    }
                 } else {
+                    if (message.playbackGen > prevGen) {
+                        lastGenerationStartElapsedMs.set(SystemClock.elapsedRealtime())
+                    }
                     playbackGen.set(maxOf(prevGen, message.playbackGen))
                     SaathiSessionState.playbackGen.set(playbackGen.get())
                 }
@@ -556,8 +631,13 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 }
             }
             is StateMessage -> {
-                playbackGen.set(message.playbackGen)
-                SaathiSessionState.playbackGen.set(message.playbackGen)
+                if (message.playbackGen != playbackGen.get()) {
+                    if (message.playbackGen > playbackGen.get()) {
+                        lastGenerationStartElapsedMs.set(SystemClock.elapsedRealtime())
+                    }
+                    playbackGen.set(message.playbackGen)
+                    SaathiSessionState.playbackGen.set(message.playbackGen)
+                }
                 SaathiSessionState.setStatus(message.status)
             }
             is GoalMessage -> {
@@ -684,42 +764,276 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         }
     }
 
+    private fun currentPlaybackLiveState(): PlaybackLiveState {
+        val cancelledCopy = synchronized(cancelledNarrationIds) {
+            if (cancelledNarrationIds.isEmpty()) emptySet() else cancelledNarrationIds.toSet()
+        }
+        return PlaybackLiveState(
+            activePlaybackGen = playbackGen.get(),
+            activeGoalRev = SaathiSessionState.goalRev.get(),
+            activeScreenRev = SaathiSessionState.screenRev.get(),
+            paused = SaathiSessionState.pausedReason.value != null,
+            privacyRestricted = SaathiSessionState.privacyRestricted.value ||
+                SaathiSessionState.micMutedForPrivacy.value,
+            stopped = userStopped.get() || !SaathiSessionState.sessionActive.value,
+            cancelledNarrationIds = cancelledCopy,
+        )
+    }
+
     override fun onAudioChunk(pcm24kLeMono: ByteArray) {
+        // Gate 1: WebSocket reception — fast, non-blocking decode + relevance validation.
         if (currentMode != AgentMode.GEMINI_LIVE) return
-        if (!SaathiSessionState.sessionActive.value ||
-            SaathiSessionState.pausedReason.value != null ||
-            SaathiSessionState.privacyRestricted.value ||
-            SaathiSessionState.micMutedForPrivacy.value
-        ) {
+        if (pcm24kLeMono.isEmpty()) return
+
+        val liveState = currentPlaybackLiveState()
+        if (liveState.stopped || liveState.paused || liveState.privacyRestricted) {
+            jitterBuffer.recordStaleRejected()
+            publishAudioDiagnostics(force = false)
             return
         }
-        if (pcm24kLeMono.isEmpty()) return
-        audioOutChannel.trySend(playbackGen.get() to pcm24kLeMono)
+
+        val decoded = AudioEnvelope.decode(pcm24kLeMono)
+        if (decoded == null) {
+            // Malformed SAAT v1 envelope — reject strictly without overwriting generation.
+            jitterBuffer.recordStaleRejected()
+            publishAudioDiagnostics(force = false)
+            return
+        }
+
+        // Preserve original generation for framed SAAT v1 packets; only stamp legacy raw frames.
+        val envelope = if (decoded.isLegacyRaw) {
+            decoded.copy(playbackGeneration = liveState.activePlaybackGen)
+        } else {
+            decoded
+        }
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val (relevant, _) = jitterBuffer.checkRelevance(envelope, liveState)
+        if (!relevant) {
+            jitterBuffer.recordStaleRejected()
+            publishAudioDiagnostics(nowElapsed = nowElapsed, force = false)
+            return
+        }
+
+        if (firstAudioRecordedForGen.getAndSet(envelope.playbackGeneration) != envelope.playbackGeneration) {
+            val startAt = lastGenerationStartElapsedMs.get()
+            if (startAt > 0L) {
+                SaathiSessionState.audioDiagnosticsTracker.recordLatencyMetrics(
+                    firstAudioChunkLatencyMs = (nowElapsed - startAt).coerceAtLeast(0L),
+                    nowElapsedMs = nowElapsed,
+                )
+            }
+        }
+
+        // Gate 2: Jitter buffer insertion (time-bounded 40-100ms target, 200ms adaptive max).
+        val enqueueResult = jitterBuffer.enqueue(envelope, liveState)
+        if (enqueueResult.accepted) {
+            currentNarrationCategoryName = envelope.narrationCategory.name
+            currentSourceScreenVersion = envelope.sourceScreenVersion
+            val narrationIdOrNull = envelope.narrationId.ifEmpty { null }
+            SaathiSessionState.activeNarrationId.value = narrationIdOrNull
+            SaathiSessionState.audioDiagnosticsTracker.recordNarrationContext(
+                category = currentNarrationCategoryName,
+                narrationId = narrationIdOrNull,
+                playbackGeneration = envelope.playbackGeneration,
+                activeScreenVersion = liveState.activeScreenRev,
+                sourceScreenVersion = envelope.sourceScreenVersion,
+                nowElapsedMs = nowElapsed,
+            )
+            playbackSignal.trySend(Unit)
+        }
+        publishAudioDiagnostics(nowElapsed = nowElapsed, force = enqueueResult.cancelledUtterance)
     }
 
     private fun startAudioPlaybackLoop() {
         playbackJob?.cancel()
+        if (!playbackWorkerRunning.compareAndSet(false, true)) {
+            return
+        }
         playbackJob = scope.launch(Dispatchers.IO) {
-            for ((chunkGen, bytes) in audioOutChannel) {
-                if (!isActive) break
-                if (chunkGen != playbackGen.get()) continue
-                if (!SaathiSessionState.sessionActive.value ||
-                    SaathiSessionState.pausedReason.value != null ||
-                    SaathiSessionState.privacyRestricted.value
-                ) {
-                    continue
+            try {
+                while (isActive) {
+                    val liveState = currentPlaybackLiveState()
+                    val dequeue = jitterBuffer.dequeueNext(
+                        liveState = liveState,
+                        forceFlush = false,
+                        markPlayed = false,
+                    )
+
+                    if (dequeue.waitingForTargetBuffer) {
+                        withTimeoutOrNull(JITTER_POLL_WAIT_MS) {
+                            playbackSignal.receive()
+                        }
+                        continue
+                    }
+
+                    val envelope = dequeue.envelope
+                    if (envelope == null) {
+                        if (dequeue.rejectedReason != null) {
+                            publishAudioDiagnostics(force = true)
+                        } else if (activeVoiceOwner.get() == VoiceOwner.PCM &&
+                            computeAudioTrackPendingMs() <= 0.5
+                        ) {
+                            activeVoiceOwner.compareAndSet(VoiceOwner.PCM, VoiceOwner.NONE)
+                            publishAudioDiagnostics(force = false)
+                        }
+                        playbackSignal.receive()
+                        continue
+                    }
+
+                    // Gate 3: Immediately before AudioTrack.write — re-validate live state.
+                    val preWriteState = currentPlaybackLiveState()
+                    val (stillValid, _) = jitterBuffer.checkRelevance(envelope, preWriteState)
+                    if (!stillValid) {
+                        jitterBuffer.cancelUtterance(
+                            narrationId = envelope.narrationId.ifEmpty { null },
+                            playbackGeneration = envelope.playbackGeneration,
+                        )
+                        jitterBuffer.recordStaleRejected()
+                        publishAudioDiagnostics(force = true)
+                        continue
+                    }
+
+                    if (!hasAudioFocus.get()) {
+                        requestAudioFocus()
+                    }
+                    // Enforce single-voice exclusivity: PCM preempts TTS cleanly.
+                    acquireVoiceOwner(VoiceOwner.PCM)
+                    val track = ensureAudioTrack() ?: continue
+
+                    val expectedGen = envelope.playbackGeneration
+                    val expectedNarrationId = envelope.narrationId.ifEmpty { null }
+                    val pcm = envelope.pcm
+                    val nowBeforeWrite = SystemClock.elapsedRealtime()
+                    val written = try {
+                        lastAudioWriteElapsedMs = nowBeforeWrite
+                        writePcmFully(
+                            totalBytes = pcm.size,
+                            isCancelled = {
+                                val st = currentPlaybackLiveState()
+                                st.stopped || st.paused || st.privacyRestricted ||
+                                    st.activePlaybackGen != expectedGen ||
+                                    (expectedNarrationId != null && expectedNarrationId in st.cancelledNarrationIds)
+                            },
+                        ) { offset, remaining ->
+                            track.write(pcm, offset, remaining)
+                        }
+                    } catch (_: IllegalStateException) {
+                        0
+                    }
+
+                    val nowAfterWrite = SystemClock.elapsedRealtime()
+                    if (written > 0) {
+                        lastAudioWriteElapsedMs = nowAfterWrite
+                        // 16-bit mono PCM = 2 bytes per frame.
+                        totalFramesWritten.addAndGet((written / 2).toLong())
+                        jitterBuffer.recordChunkPlayed()
+                        if (playbackStartRecordedForGen.get() != expectedGen) {
+                            playbackStartRecordedForGen.set(expectedGen)
+                            val genStart = lastGenerationStartElapsedMs.get()
+                            val startLatency = if (genStart > 0L) (nowAfterWrite - genStart).coerceAtLeast(0L) else 0L
+                            SaathiSessionState.audioDiagnosticsTracker.recordLatencyMetrics(
+                                playbackStartLatencyMs = startLatency,
+                                nowElapsedMs = nowAfterWrite,
+                            )
+                        }
+                    } else {
+                        jitterBuffer.recordStaleRejected()
+                    }
+                    publishAudioDiagnostics(nowElapsed = nowAfterWrite, force = false)
                 }
-                if (!hasAudioFocus.get()) {
-                    requestAudioFocus()
+            } finally {
+                playbackWorkerRunning.set(false)
+            }
+        }
+    }
+
+    private fun acquireVoiceOwner(owner: VoiceOwner) {
+        val prev = activeVoiceOwner.getAndSet(owner)
+        if (prev == owner) return
+        when (owner) {
+            VoiceOwner.PCM -> {
+                if (prev == VoiceOwner.TTS) {
+                    isTtsSpeaking.set(false)
+                    tts?.stop()
                 }
-                val track = ensureAudioTrack() ?: continue
-                if (chunkGen != playbackGen.get()) continue
-                try {
-                    lastAudioWriteAtMs = System.currentTimeMillis()
-                    track.write(bytes, 0, bytes.size)
-                } catch (_: IllegalStateException) {
-                    // Track stopped during interrupt/teardown.
+            }
+            VoiceOwner.TTS -> {
+                if (prev == VoiceOwner.PCM) {
+                    jitterBuffer.clearAll(countAsCancellation = true)
+                    flushAudioTrack()
                 }
+            }
+            VoiceOwner.NONE -> Unit
+        }
+    }
+
+    private fun computeAudioTrackPendingMs(): Double {
+        val track = audioTrack ?: return 0.0
+        return try {
+            if (track.state != AudioTrack.STATE_INITIALIZED) return 0.0
+            val headFrames = track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
+            val writtenFrames = totalFramesWritten.get()
+            val bufFrames = track.bufferSizeInFrames.toLong().coerceAtLeast(0L)
+            val pendingFrames = (writtenFrames - headFrames).coerceIn(0L, bufFrames)
+            (pendingFrames.toDouble() / AUDIO_OUTPUT_SAMPLE_RATE_HZ.toDouble()) * 1000.0
+        } catch (_: IllegalStateException) {
+            0.0
+        }
+    }
+
+    private fun readTrackUnderrunCount(): Long {
+        val track = audioTrack ?: return 0L
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return 0L
+        return try {
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.underrunCount.toLong().coerceAtLeast(0L)
+            } else {
+                0L
+            }
+        } catch (_: IllegalStateException) {
+            0L
+        }
+    }
+
+    private fun publishAudioDiagnostics(
+        nowElapsed: Long = SystemClock.elapsedRealtime(),
+        force: Boolean = false,
+    ) {
+        val pendingMs = computeAudioTrackPendingMs()
+        val underruns = jitterBuffer.underruns + readTrackUnderrunCount()
+        SaathiSessionState.audioDiagnosticsTracker.recordBufferMetrics(
+            bufferedAudioMs = jitterBuffer.bufferedMs(),
+            audioTrackPendingMs = pendingMs,
+            chunksReceived = jitterBuffer.chunksReceived,
+            chunksPlayed = jitterBuffer.chunksPlayed,
+            cancelledUtterances = jitterBuffer.cancelledUtterances,
+            stalePacketsRejected = jitterBuffer.stalePacketsRejected,
+            audioUnderruns = underruns,
+            nowElapsedMs = nowElapsed,
+            forcePublish = force,
+        )
+        SaathiSessionState.audioDiagnosticsTracker.recordNarrationContext(
+            category = currentNarrationCategoryName,
+            narrationId = SaathiSessionState.activeNarrationId.value,
+            playbackGeneration = playbackGen.get(),
+            activeScreenVersion = SaathiSessionState.screenRev.get(),
+            sourceScreenVersion = currentSourceScreenVersion,
+            nowElapsedMs = nowElapsed,
+            forcePublish = force,
+        )
+    }
+
+    private fun flushAudioTrack() {
+        lastAudioWriteElapsedMs = 0L
+        totalFramesWritten.set(0L)
+        audioTrack?.let { track ->
+            try {
+                track.pause()
+                track.flush()
+                track.play()
+            } catch (_: IllegalStateException) {
+                // Track being released.
             }
         }
     }
@@ -1004,6 +1318,9 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         abandonAudioFocus()
         playbackJob?.cancel()
         playbackJob = null
+        playbackWorkerRunning.set(false)
+        jitterBuffer.clearAll(countAsCancellation = false)
+        activeVoiceOwner.set(VoiceOwner.NONE)
         wsClient.close("session_stopped")
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -1124,7 +1441,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
 
         micJob = scope.launch {
             val frame = ByteArray(PCM_16K_FRAME_BYTES)
-            val preRoll = ArrayDeque<ByteArray>(3)
+            val preRoll = ArrayDeque<ByteArray>(10)
             var wasInSpeech = false
             while (isActive &&
                 micRunning.get() &&
@@ -1134,9 +1451,12 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 val read = record.read(frame, 0, frame.size)
                 if (read > 0) {
                     val nowMs = System.currentTimeMillis()
+                    val nowElapsedMs = SystemClock.elapsedRealtime()
                     // Echo-prevention gate during BOTH PCM output and TTS output while preserving barge-in.
                     val isSpeakingOutput = isTtsSpeaking.get() ||
-                        (nowMs - lastAudioWriteAtMs) < LOUDSPEAKER_ECHO_GUARD_MS
+                        jitterBuffer.bufferedMs() > 0.0 ||
+                        computeAudioTrackPendingMs() > 20.0 ||
+                        (lastAudioWriteElapsedMs > 0L && (nowElapsedMs - lastAudioWriteElapsedMs) < LOUDSPEAKER_ECHO_GUARD_MS)
                     val multiplier = if (isSpeakingOutput) ECHO_BARGE_IN_MULTIPLIER else 1.0
                     when (vadGate.evaluate(frame, read, nowMs = nowMs, thresholdMultiplier = multiplier)) {
                         VadDecision.SPEECH -> {
@@ -1171,7 +1491,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                         VadDecision.SILENT -> {
                             wasInSpeech = false
                             val copy = if (read == frame.size) frame.copyOf() else frame.copyOf(read)
-                            if (preRoll.size >= 3) preRoll.removeFirst()
+                            if (preRoll.size >= 10) preRoll.removeFirst()
                             preRoll.addLast(copy)
                         }
                     }
@@ -1237,30 +1557,50 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         }
         val track = builder.build()
+        totalFramesWritten.set(0L)
         track.play()
         audioTrack = track
         return track
     }
 
+    private fun resetPlaybackForNewSession() {
+        val startMs = SystemClock.elapsedRealtime()
+        playbackGen.set(0)
+        SaathiSessionState.playbackGen.set(0)
+        cancelledNarrationIds.clear()
+        firstAudioRecordedForGen.set(-1)
+        playbackStartRecordedForGen.set(-1)
+        lastGenerationStartElapsedMs.set(startMs)
+        activeVoiceOwner.set(VoiceOwner.NONE)
+        isTtsSpeaking.set(false)
+        jitterBuffer.reset()
+        SaathiSessionState.activeNarrationId.value = null
+        currentNarrationCategoryName = "NONE"
+        currentSourceScreenVersion = 0
+        tts?.stop()
+        flushAudioTrack()
+        playbackSignal.trySend(Unit)
+        publishAudioDiagnostics(nowElapsed = startMs, force = true)
+    }
+
     private fun interruptPlayback(newGen: Int) {
         val startMs = SystemClock.elapsedRealtime()
+        val prevNarrationId = SaathiSessionState.activeNarrationId.value
+        if (!prevNarrationId.isNullOrEmpty()) {
+            cancelledNarrationIds.add(prevNarrationId)
+        }
         playbackGen.set(newGen)
         SaathiSessionState.playbackGen.set(newGen)
-        lastAudioWriteAtMs = 0L
+        lastGenerationStartElapsedMs.set(startMs)
+        activeVoiceOwner.set(VoiceOwner.NONE)
         isTtsSpeaking.set(false)
-        while (audioOutChannel.tryReceive().isSuccess) {
-            // Drain queued stale PCM chunks immediately.
-        }
+        jitterBuffer.clearAll(countAsCancellation = true)
+        SaathiSessionState.activeNarrationId.value = null
+        currentNarrationCategoryName = "NONE"
         tts?.stop()
-        audioTrack?.let { track ->
-            try {
-                track.pause()
-                track.flush()
-                track.play()
-            } catch (_: IllegalStateException) {
-                // Track being released.
-            }
-        }
+        flushAudioTrack()
+        playbackSignal.trySend(Unit)
+        publishAudioDiagnostics(nowElapsed = startMs, force = true)
         SaathiSessionState.latencyTracker.recordAudioInterrupt(
             (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
         )
@@ -1276,19 +1616,23 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         isTtsSpeaking.set(true)
+                        activeVoiceOwner.set(VoiceOwner.TTS)
                     }
 
                     override fun onDone(utteranceId: String?) {
                         isTtsSpeaking.set(false)
+                        activeVoiceOwner.compareAndSet(VoiceOwner.TTS, VoiceOwner.NONE)
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
                         isTtsSpeaking.set(false)
+                        activeVoiceOwner.compareAndSet(VoiceOwner.TTS, VoiceOwner.NONE)
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
                         isTtsSpeaking.set(false)
+                        activeVoiceOwner.compareAndSet(VoiceOwner.TTS, VoiceOwner.NONE)
                     }
                 })
             }
@@ -1300,13 +1644,17 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         if (playbackGen.get() != expectedGen) return
         if (SaathiSessionState.privacyRestricted.value) return
         val engine = tts ?: return
+        acquireVoiceOwner(VoiceOwner.TTS)
         TtsVoiceMapper.applyToEngine(
             engine = engine,
             localeTag = localeTag,
             voiceId = SaathiSessionState.voiceId.value,
             userSpeechRate = SaathiSessionState.speechRate.value,
         )
-        if (playbackGen.get() != expectedGen) return
+        if (playbackGen.get() != expectedGen) {
+            activeVoiceOwner.compareAndSet(VoiceOwner.TTS, VoiceOwner.NONE)
+            return
+        }
         isTtsSpeaking.set(true)
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saathi_$expectedGen")
     }
@@ -1525,7 +1873,11 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         abandonAudioFocus()
         playbackJob?.cancel()
         playbackJob = null
-        audioOutChannel.close()
+        playbackWorkerRunning.set(false)
+        playbackSignal.close()
+        jitterBuffer.reset()
+        cancelledNarrationIds.clear()
+        activeVoiceOwner.set(VoiceOwner.NONE)
         audioTrack?.release()
         audioTrack = null
         tts?.shutdown()
@@ -1575,6 +1927,9 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         private const val SLEEP_IDLE_SOCKET_MS = 300_000L
         private const val ECHO_BARGE_IN_MULTIPLIER = 4.0
         private const val DUCK_VOLUME = 0.3f
+        private const val JITTER_POLL_WAIT_MS = 10L
+        private const val LIVE_BURST_ADAPTIVE_MAX_MS = 15_000.0
+        private const val MAX_CANCELLED_NARRATION_IDS = 128
 
         private val AUDIO_INTERRUPTING_CLEAR_REASONS: Set<String> = setOf(
             "barge_in",
@@ -1591,6 +1946,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             "mode_switch",
             "action_completed_obsolete_audio",
             "auto_loop_stopped",
+            "takeover",
         )
 
         /**

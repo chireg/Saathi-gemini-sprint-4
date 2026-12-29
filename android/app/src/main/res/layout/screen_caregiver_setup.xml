@@ -470,6 +470,71 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Debug-only Real-Time Audio Diagnostics Panel (hidden in release builds) -->
+        <LinearLayout
+            android:id="@+id/audioDiagnosticsCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_5"
+            android:background="@drawable/bg_card_surface"
+            android:orientation="vertical"
+            android:padding="@dimen/space_5"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/audioDiagnosticsHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="@dimen/touch_min"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Audio Diagnostics (Debug)"
+                    android:textAppearance="@style/TextAppearance.Saathi.TitleMedium" />
+
+                <TextView
+                    android:id="@+id/audioDiagnosticsToggleLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Show"
+                    android:textAppearance="@style/TextAppearance.Saathi.LabelMedium"
+                    android:textColor="@color/token_primary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/audioDiagnosticsBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_2"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Privacy-safe metrics only (no audio, transcripts, or screen text)."
+                    android:textAppearance="@style/TextAppearance.Saathi.BodyMedium"
+                    android:textColor="@color/token_ink_tertiary" />
+
+                <TextView
+                    android:id="@+id/audioDiagnosticsText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_3"
+                    android:fontFamily="monospace"
+                    android:fontFeatureSettings="tnum"
+                    android:lineSpacingMultiplier="1.25"
+                    android:textColor="@color/token_ink_primary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/caregiverDoneButton"
             style="@style/Widget.Saathi.Button.Primary"

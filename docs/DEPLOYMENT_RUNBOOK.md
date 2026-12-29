@@ -23,6 +23,7 @@ Before deploying to staging or production, confirm every `[UNRESOLVED]` item bel
 | Custom Domain | `[UNRESOLVED]` | `https://saathi.example.com` | `ALLOWED_ORIGINS`, Android `-PsaathiWsUrl` |
 | `ALLOWED_ORIGINS` | `[UNRESOLVED]` | `https://saathi.example.com` (no `*`, no `localhost` in prod) | Cloud Run env var, WS origin check |
 | `AUTH_SECRET` Secret Manager ref | `[UNRESOLVED]` | `saathi-auth-secret` (random `>= 32` chars) | Cloud Run secret when `AUTH_REQUIRED=true` |
+| `SAATHI_TOKEN_ISSUER_KEY` Secret Manager ref | `[UNRESOLVED]` | `saathi-token-issuer-key` (random `>= 24` chars) | Cloud Run secret when `AUTH_REQUIRED=true` (`X-Saathi-Issuer-Key` for `POST /api/auth/token`) |
 | `GEMINI_API_KEY` Secret Manager ref | `[UNRESOLVED]` | `saathi-gemini-api-key` | Cloud Run secret when `SAATHI_AGENT_MODE=gemini_live` |
 | Approved Android release keystore, alias & passwords | `[UNRESOLVED]` | External vault / CI secrets (`SAATHI_KEYSTORE_PATH`, etc.) | Signed `assembleRelease` |
 | Cloud Run staging URL | `[UNRESOLVED]` | `https://saathi-staging-xxxx.a.run.app` | Android staging `-PsaathiWsUrl=wss://.../ws`, smoke tests |
@@ -38,6 +39,7 @@ Before deploying to staging or production, confirm every `[UNRESOLVED]` item bel
 |---|---|---|
 | `ALLOW_FIXTURE_MODE=true` | Startup error | Startup error |
 | `AUTH_REQUIRED=true` without explicit `AUTH_SECRET` (`>= 32` chars) | Startup error | Startup error |
+| `AUTH_REQUIRED=true` without explicit `SAATHI_TOKEN_ISSUER_KEY` (`>= 24` chars) | Startup error | Startup error |
 | `AUTH_REQUIRED=false` | Allowed (staging test only) | Startup error |
 | `SAATHI_AGENT_MODE=gemini_live` without real `GEMINI_API_KEY` | Startup error | Startup error |
 | Empty `ALLOWED_ORIGINS` or wildcard `*` | Startup error | Startup error |
@@ -45,11 +47,14 @@ Before deploying to staging or production, confirm every `[UNRESOLVED]` item bel
 
 Key runtime variables (see [`.env.example`](../.env.example)):
 - `SAATHI_ENV`: `local` | `staging` | `production`
-- `ALLOW_AUTO_MODE`: `true` (default) | `false` (instant server kill switch for SkyLive Auto Mode)
+- `ALLOW_AUTO_MODE`: `false` (default) | `true` (explicit opt-in after release gates pass; flip to `false` as an instant server kill switch for Auto Mode)
 - `SAATHI_AGENT_MODE`: `deterministic` | `gemini_live` | `auto`
-- `GEMINI_LIVE_MODEL`: `gemini-4-live`
-- `MAX_LIVE_SESSIONS_PER_DAY`: `50`
-- `MAX_CONCURRENT_SESSIONS`: `20`
+- `GEMINI_LIVE_MODEL`: `gemini-live-1`
+- `PRIMARY_AGENT_MODEL`: `gemini-helium` (default; emitted explicitly by `deploy/cloudrun.sh`)
+- `ENABLE_SESSION_RESUMPTION`: `true` (default) | `false` (set `false` for Zero Data Retention / ZDR projects)
+- `TRUST_PROXY_HEADERS`: `true` (default behind Cloud Run reverse proxy; parses first IP from `X-Forwarded-For` for per-IP rate limiting)
+- `MAX_LIVE_SESSIONS_PER_DAY`: `50` (default; emitted explicitly by `deploy/cloudrun.sh`)
+- `MAX_CONCURRENT_SESSIONS`: `20` (default; emitted explicitly by `deploy/cloudrun.sh`)
 - `MAX_CONN_PER_IP_PER_MIN`: `30`
 - `MAX_SESSION_SECONDS`: `900`
 - `IDLE_TIMEOUT_SECONDS`: `120`
@@ -82,7 +87,7 @@ cd ..
 
 ## 4. Docker Build & Local Container Check
 
-The [`Dockerfile`](../Dockerfile) respects Cloud Run's dynamic `$PORT` (`sh -c "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"`), runs as non-root user `saathi`, and defaults to `SAATHI_ENV=local`, `SAATHI_AGENT_MODE=deterministic`, `ALLOW_FIXTURE_MODE=false`, and `ALLOW_AUTO_MODE=true`.
+The [`Dockerfile`](../Dockerfile) respects Cloud Run's dynamic `$PORT` (`sh -c "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*' --ws-ping-interval 30 --ws-ping-timeout 20"`), runs as non-root user `saathi`, and defaults to `SAATHI_ENV=local`, `SAATHI_AGENT_MODE=deterministic`, `ALLOW_FIXTURE_MODE=false`, and `ALLOW_AUTO_MODE=false`.
 
 ```bash
 docker build -t saathi:candidate .
@@ -111,14 +116,37 @@ ALLOWED_ORIGINS="<ALLOWED_ORIGINS>" \
 Ensure Secret Manager holds:
 - `saathi-gemini-api-key` (for `SAATHI_AGENT_MODE=gemini_live`)
 - `saathi-auth-secret` (random `>= 32`-character secret when `AUTH_REQUIRED=true`)
+- `saathi-token-issuer-key` (random `>= 24`-character secret when `AUTH_REQUIRED=true`)
 
-### B. Build & Deploy Tagged Staging / Canary Revision (`0%` Traffic)
+**Automatic Secret Manager IAM binding & runtime service account:**
+- `deploy/cloudrun.sh` automatically grants `roles/secretmanager.secretAccessor` on each required secret during `setup` / `ensure_secret()` so Cloud Run can mount secrets on first deploy without manual IAM steps.
+- By default, it resolves the project's default Compute Engine service account (`${PROJECT_NUMBER}-compute@developer.gserviceaccount.com` via `gcloud projects describe`).
+- For least-privilege production isolation, set optional `CLOUD_RUN_SERVICE_ACCOUNT="saathi-runner@<PROJECT_ID>.iam.gserviceaccount.com"`. The script both grants `roles/secretmanager.secretAccessor` to that service account and passes `--service-account="${CLOUD_RUN_SERVICE_ACCOUNT}"` on `deploy`, `deploy-deterministic`, and `deploy-canary`.
+
+### B. Cloud Run Runtime Flags, Probes & Scaling Architecture
+`deploy/cloudrun.sh` configures every deployment with:
+- `--session-affinity` (keeps reconnecting WebSocket clients pinned to the same container when possible)
+- `--cpu-boost` (reduces cold-start latency for Python/FastAPI + `google-genai` startup)
+- `--memory=1Gi --cpu=2 --concurrency=15` (headroom for concurrent audio/WebSocket sessions)
+- `--min-instances=1 --max-instances=1` (single-instance canary default: keeps in-memory `ConnectionGuard`, `UserQuotaGuard`, `DailyLiveQuotaTracker`, and `active_registry` consistent)
+- Explicit model & quota env vars in `--set-env-vars`: `PRIMARY_AGENT_MODEL` (default `gemini-helium`), `MAX_CONCURRENT_SESSIONS` (default `20`), and `MAX_LIVE_SESSIONS_PER_DAY` (default `50`)
+- Placeholder origin protection: `validate_deploy_env()` exits non-zero if `SAATHI_ENV=production` and `ALLOWED_ORIGINS` is still `https://YOUR_DOMAIN`
+- **Free vs Paid tier concurrency warning**: `gemini-live-1` **Free tier caps at 5 concurrent sessions / 20 RPD**, whereas **Paid Tier 1 supports 100 concurrent sessions / 5,000 RPD**. `deploy/cloudrun.sh` logs a warning whenever `SAATHI_AGENT_MODE=gemini_live` and `CONCURRENCY > 5`—either set `CONCURRENCY=5` for Free-tier testing or confirm billing is upgraded to Paid Tier 1 before promoting.
+- **Scaling past 1 instance**: before raising `--max-instances > 1`, move shared session registry, per-user/IP rate limits, and daily Live quota counters to an external store (e.g., Memorystore for Redis).
+- **HTTP startup, liveness & readiness probes**: **Cloud Run ignores Docker `HEALTHCHECK` instructions.** Configure native Cloud Run HTTP probes on the service template (or via `gcloud run services replace` / Console):
+  - Startup probe: HTTP `GET /healthz` on port `8080` (e.g., `initialDelaySeconds: 0`, `periodSeconds: 5`, `timeoutSeconds: 3`, `failureThreshold: 6`)
+  - Liveness probe: HTTP `GET /healthz` on port `8080` (e.g., `periodSeconds: 30`, `timeoutSeconds: 3`, `failureThreshold: 3`)
+  - Readiness probe (optional/recommended when supported by your ingress/controller): HTTP `GET /readyz` on port `8080` (returns `503` when draining or at `maxConcurrentSessions`)
+
+> **Public production auth bootstrap (`AUTH_REQUIRED=true`)**: Never embed `SAATHI_TOKEN_ISSUER_KEY` inside web or Android clients. Public production deployments require a server-side auth bootstrap endpoint that verifies an end-user identity token (e.g., Firebase Auth ID token or Google ID token) and then mints a short-lived Saathi session token via `POST /api/auth/token` using `X-Saathi-Issuer-Key`.
+
+### C. Build & Deploy Tagged Staging / Canary Revision (`0%` Traffic)
 ```bash
 PROJECT_ID="<PROJECT_ID>" \
 REGION="<REGION>" \
 SAATHI_ENV="staging" \
 AUTH_REQUIRED="true" \
-ALLOW_AUTO_MODE="true" \
+ALLOW_AUTO_MODE="false" \
 ALLOWED_ORIGINS="<ALLOWED_ORIGINS>" \
 IMAGE_TAG="rc-$(date +%Y%m%d%H%M)" \
   ./deploy/cloudrun.sh deploy-canary
@@ -135,7 +163,7 @@ gcloud run revisions list \
 ```
 Record the active revision name in `[UNRESOLVED]` table above.
 
-### C. Zero-Key Fallback Deployment
+### D. Zero-Key Fallback Deployment
 ```bash
 PROJECT_ID="<PROJECT_ID>" \
 REGION="<REGION>" \
@@ -192,9 +220,11 @@ curl -fsS "$BASE_URL/readyz" | jq .
 # 3. Locales catalog (expect 15 locales)
 curl -fsS "$BASE_URL/api/locales" | jq '.locales | length'
 
-# 4. Auth token issuance (when AUTH_REQUIRED=true)
+# 4. Auth token issuance (when AUTH_REQUIRED=true; never print or log ISSUER_KEY)
+ISSUER_KEY="$(gcloud secrets versions access latest --secret=saathi-token-issuer-key)"
 TOKEN="$(curl -fsS -X POST "$BASE_URL/api/auth/token" \
   -H 'Content-Type: application/json' \
+  -H "X-Saathi-Issuer-Key: $ISSUER_KEY" \
   -d '{"userId":"smoke-test-user","scope":"session"}' | jq -r '.token')"
 
 # 5. Metrics check (requires Bearer token when AUTH_REQUIRED=true)

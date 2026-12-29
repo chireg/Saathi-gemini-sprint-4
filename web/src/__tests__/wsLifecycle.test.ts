@@ -3,6 +3,8 @@ import { buildWebSocketProtocols, buildWebSocketUrl } from "../protocol";
 import {
   AUTH_EXPIRED_CLOSE_REASON,
   AUTH_EXPIRED_USER_MESSAGE,
+  AUTH_INVALID_CLOSE_REASON,
+  AUTH_INVALID_USER_MESSAGE,
   AUTH_REFRESH_ENDPOINT,
   WS_READY_STATE_CONNECTING,
   WS_READY_STATE_OPEN,
@@ -106,6 +108,8 @@ function createHarness(options?: {
     onErrorText: vi.fn((msg: string | null) => {
       errorText = msg;
     }),
+    onAuthRequired: vi.fn(),
+    onAuthTokenChange: vi.fn(),
     onConnectingChange: vi.fn((c: boolean) => {
       isConnecting = c;
     }),
@@ -143,6 +147,8 @@ function createHarness(options?: {
       onTextMessage: spies.onTextMessage,
       onBinaryMessage: spies.onBinaryMessage,
       onErrorText: spies.onErrorText,
+      onAuthRequired: spies.onAuthRequired,
+      onAuthTokenChange: spies.onAuthTokenChange,
       onConnectionErrorText: () => "Connection failed",
       onReconnectFailedText: () => "Reconnect failed",
       onConnectingChange: spies.onConnectingChange,
@@ -374,6 +380,7 @@ describe("WsLifecycleController (Finding #11 & Finding #9)", () => {
       },
     });
     expect(h.refs.authTokenRef.current).toBe("refreshed-tok-456");
+    expect(h.spies.onAuthTokenChange).toHaveBeenCalledWith("refreshed-tok-456");
     expect(h.sockets).toHaveLength(2);
     expect(h.sockets[1].protocols).toEqual(["saathi.bearer.refreshed-tok-456"]);
     expect(h.getState().errorText).toBeNull();
@@ -385,6 +392,8 @@ describe("WsLifecycleController (Finding #11 & Finding #9)", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(h.refs.authTokenRef.current).toBeNull();
+    expect(h.spies.onAuthTokenChange).toHaveBeenCalledWith(null);
+    expect(h.spies.onAuthRequired).toHaveBeenCalledWith(AUTH_EXPIRED_CLOSE_REASON);
     expect(h.getState().sessionActive).toBe(false);
     expect(h.getState().status).toBe("disconnected");
     expect(h.getState().errorText).toBe(AUTH_EXPIRED_USER_MESSAGE);
@@ -445,6 +454,58 @@ describe("WsLifecycleController (Finding #11 & Finding #9)", () => {
     expect(h.sockets).toHaveLength(1);
     expect(h.refs.wsRef.current).toBeNull();
     expect(h.refs.authTokenRef.current).not.toBe("late-token");
+  });
+
+  it("stops reconnecting and fires onAuthRequired on 1008 AUTH_INVALID", async () => {
+    const fetchMock = vi.fn();
+    const h = createHarness({
+      initialToken: "bad-tok-999",
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    await h.controller.connectAndStart(false);
+    h.setSessionActive(true);
+    const timersBefore = h.getState().timersScheduled;
+
+    h.sockets[0].triggerClose(1008, AUTH_INVALID_CLOSE_REASON);
+    await vi.runAllTimersAsync();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sockets).toHaveLength(1);
+    expect(h.refs.authTokenRef.current).toBeNull();
+    expect(h.spies.onAuthTokenChange).toHaveBeenCalledWith(null);
+    expect(h.spies.onAuthRequired).toHaveBeenCalledWith(AUTH_INVALID_CLOSE_REASON);
+    expect(h.getState().reconnecting).toEqual({ active: false, attempt: 0, maxAttempts: 3 });
+    expect(h.getState().sessionActive).toBe(false);
+    expect(h.getState().status).toBe("disconnected");
+    expect(h.getState().errorText).toBe(AUTH_INVALID_USER_MESSAGE);
+    expect(h.getState().timersScheduled).toBe(timersBefore);
+  });
+
+  it("stops reconnecting and fires onAuthRequired on 1008 AUTH_EXPIRED with no token", async () => {
+    const fetchMock = vi.fn();
+    const h = createHarness({
+      initialToken: null,
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    await h.controller.connectAndStart(false);
+    h.setSessionActive(true);
+    const timersBefore = h.getState().timersScheduled;
+
+    h.sockets[0].triggerClose(1008, AUTH_EXPIRED_CLOSE_REASON);
+    await vi.runAllTimersAsync();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.sockets).toHaveLength(1);
+    expect(h.refs.authTokenRef.current).toBeNull();
+    expect(h.spies.onAuthTokenChange).toHaveBeenCalledWith(null);
+    expect(h.spies.onAuthRequired).toHaveBeenCalledWith(AUTH_EXPIRED_CLOSE_REASON);
+    expect(h.getState().reconnecting).toEqual({ active: false, attempt: 0, maxAttempts: 3 });
+    expect(h.getState().sessionActive).toBe(false);
+    expect(h.getState().status).toBe("disconnected");
+    expect(h.getState().errorText).toBe(AUTH_EXPIRED_USER_MESSAGE);
+    expect(h.getState().timersScheduled).toBe(timersBefore);
   });
 
   it("schedules backoff reconnect on non-auth close while session is active", async () => {

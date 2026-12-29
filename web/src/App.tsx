@@ -10,7 +10,7 @@ import {
   createInitialClockState,
   type ClockAction,
 } from "./clock/clockReducer";
-import { Button, Select } from "./components/ui";
+import { Button, Dialog, Input, Select } from "./components/ui";
 import { FloatingAssistant } from "./components/FloatingAssistant";
 import type { RectBox } from "./components/floatingPosition";
 import { GuidanceBar } from "./components/GuidanceBar";
@@ -75,6 +75,7 @@ import {
 
 const CONTROLS_DEBOUNCE_MS = 120;
 const RECONNECT_DELAYS_MS = DEFAULT_RECONNECT_DELAYS_MS;
+const SESSION_TOKEN_STORAGE_KEY = "saathi.sessionToken";
 
 type OverlayView =
   | "home"
@@ -109,6 +110,45 @@ function saveStorage(key: string, val: string): void {
     window.localStorage.setItem(key, val);
   } catch {
     // Ignore storage errors in private browsing.
+  }
+}
+
+function saveSessionToken(token: string | null): void {
+  try {
+    if (token && token.trim()) {
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token.trim());
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+}
+
+function loadInitialSessionToken(): string | null {
+  try {
+    const rawHash = window.location.hash;
+    if (rawHash && rawHash.length > 1) {
+      const hashBody = rawHash.slice(1);
+      const params = new URLSearchParams(hashBody);
+      const hashToken = params.get("token")?.trim();
+      if (hashToken) {
+        saveSessionToken(hashToken);
+        params.delete("token");
+        const remaining = params.toString();
+        const nextUrl = `${window.location.pathname}${window.location.search}${remaining ? `#${remaining}` : ""}`;
+        window.history.replaceState(null, "", nextUrl);
+        return hashToken;
+      }
+    }
+  } catch {
+    // Ignore URL/history access errors.
+  }
+  try {
+    const stored = window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY)?.trim();
+    return stored || null;
+  } catch {
+    return null;
   }
 }
 
@@ -166,10 +206,19 @@ export const App: React.FC = () => {
     attempt: 0,
     maxAttempts: RECONNECT_DELAYS_MS.length,
   });
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [authRequiredReason, setAuthRequiredReason] = useState<string | null>(null);
+  const [tokenInput, setTokenInput] = useState("");
+  const [tokenInputError, setTokenInputError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocketLike | null>(null);
   const connectionGenRef = useRef(0);
+  const authTokenInitializedRef = useRef(false);
   const authTokenRef = useRef<string | null>(null);
+  if (!authTokenInitializedRef.current) {
+    authTokenInitializedRef.current = true;
+    authTokenRef.current = loadInitialSessionToken();
+  }
   const wsLifecycleRef = useRef<WsLifecycleController | null>(null);
   const pipelineRef = useRef<SaathiAudioPipeline | null>(null);
   const assistantTranscriptMergerRef = useRef(new TranscriptStreamMerger());
@@ -249,6 +298,31 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute("data-reduced-motion", String(reducedMotion));
     saveStorage("saathi.reducedMotion", String(reducedMotion));
   }, [reducedMotion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const probeHealth = async () => {
+      try {
+        const res = await fetch("/healthz", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { authRequired?: unknown };
+        if (
+          !cancelled &&
+          data?.authRequired === true &&
+          !authTokenRef.current?.trim()
+        ) {
+          setAuthRequiredReason("AUTH_REQUIRED");
+          setAuthDialogOpen(true);
+        }
+      } catch {
+        // Ignore network failures during initial health probe.
+      }
+    };
+    void probeHealth();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -649,6 +723,7 @@ export const App: React.FC = () => {
             micAvailable,
             goal: toGoalSpec(goalRef.current),
             mode: "auto",
+            audioFrameProtocol: 1,
           });
           sendJson({
             type: "voice_config",
@@ -662,8 +737,14 @@ export const App: React.FC = () => {
         },
         onBinaryMessage: (data) => {
           if (!privacyActiveRef.current) {
-            const gen = pipelineRef.current?.guard.generation ?? 0;
-            pipelineRef.current?.enqueuePcm24k(data, gen);
+            const activeScreenRev =
+              multiStateRef.current.activeApp === "clock"
+                ? clockStateRef.current.screenRev
+                : multiStateRef.current.screenVersion;
+            pipelineRef.current?.enqueueAudioFrame(data, {
+              goalRev: goalRef.current?.goalRev ?? 0,
+              screenRev: activeScreenRev,
+            });
           }
         },
         onErrorText: (message) => {
@@ -673,6 +754,15 @@ export const App: React.FC = () => {
           getLanguageEntry(localeRef.current).strings.errorConnection,
         onReconnectFailedText: () =>
           getLanguageEntry(localeRef.current).strings.reconnectFailedBanner,
+        onAuthTokenChange: (nextToken) => {
+          saveSessionToken(nextToken);
+        },
+        onAuthRequired: (reason) => {
+          saveSessionToken(null);
+          setAuthRequiredReason(reason);
+          setTokenInputError(null);
+          setAuthDialogOpen(true);
+        },
         onConnectingChange: (connecting) => {
           setIsConnecting(connecting);
         },
@@ -731,6 +821,36 @@ export const App: React.FC = () => {
     pipelineRef.current?.unlockPlayback();
     connectAndStart(false).catch(() => undefined);
   }, [connectAndStart]);
+
+  const handleSubmitSessionToken = useCallback(
+    (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const cleaned = tokenInput.trim();
+      if (!cleaned) {
+        setTokenInputError("Please paste a valid session token.");
+        return;
+      }
+      authTokenRef.current = cleaned;
+      saveSessionToken(cleaned);
+      setTokenInput("");
+      setTokenInputError(null);
+      setAuthRequiredReason(null);
+      setAuthDialogOpen(false);
+      setErrorText(null);
+      pipelineRef.current?.unlockPlayback();
+      connectAndStart(false).catch(() => undefined);
+    },
+    [connectAndStart, tokenInput]
+  );
+
+  const handleResetSessionToken = useCallback(() => {
+    authTokenRef.current = null;
+    saveSessionToken(null);
+    setTokenInput("");
+    setTokenInputError(null);
+    setAuthRequiredReason("AUTH_REQUIRED");
+    setAuthDialogOpen(true);
+  }, []);
 
   const handleResume = useCallback(() => {
     pipelineRef.current?.unlockPlayback();
@@ -1281,6 +1401,75 @@ export const App: React.FC = () => {
         }}
         onStop={handleStop}
       />
+
+      <Dialog
+        open={authDialogOpen}
+        onClose={() => {
+          setAuthDialogOpen(false);
+          setTokenInputError(null);
+        }}
+        title="Session Token Required"
+        description={
+          authRequiredReason === "AUTH_EXPIRED"
+            ? "Your session token expired. Paste a newly minted bearer token to reconnect."
+            : authRequiredReason === "AUTH_INVALID"
+              ? "The server rejected the session token. Paste a valid bearer token to connect."
+              : "This server requires authentication. Paste a minted session bearer token to connect."
+        }
+        size="sm"
+        closeLabel="Close session token dialog"
+      >
+        <form onSubmit={handleSubmitSessionToken} className="auth-token-form">
+          <Input
+            label="Session token"
+            type="password"
+            value={tokenInput}
+            onChange={(e) => {
+              setTokenInput(e.target.value);
+              if (tokenInputError) setTokenInputError(null);
+            }}
+            placeholder="Paste bearer token"
+            autoComplete="off"
+            spellCheck={false}
+            error={tokenInputError ?? undefined}
+            helperText="Stored only for this browser tab in sessionStorage."
+            data-testid="session-token-input"
+          />
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              gap: "0.5rem",
+              marginTop: "1rem",
+            }}
+          >
+            {authTokenRef.current && (
+              <Button
+                type="button"
+                variant="tertiary"
+                size="sm"
+                onClick={handleResetSessionToken}
+              >
+                Clear
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setAuthDialogOpen(false);
+                setTokenInputError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" data-testid="session-token-submit">
+              Connect
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 };

@@ -26,7 +26,7 @@ RequirementStatus = Literal["pending", "in_progress", "verified", "invalidated"]
 MAX_EXECUTION_RECORDS = 100
 MAX_FAILED_APPROACHES = 64
 MAX_CHECKPOINTS = 16
-MAX_CONVERSATION_NOTES = 32
+MAX_CONVERSATION_NOTES = 48
 
 _SENSITIVE_SCRUB_RE = re.compile(
     r"(AIza[0-9A-Za-z_\-]{8,}|sk-[0-9A-Za-z_\-]{8,}|Bearer\s+\S+|"
@@ -200,9 +200,12 @@ def decompose_intent_requirements(intent_text: str) -> list[TaskRequirement]:
         )
 
     open_match = _OPEN_APP_RE.search(cleaned)
+    open_remainder = ""
     if open_match:
         app = open_match.group(1).strip()
         _add("open_app", f"Open {app}", app)
+        after = cleaned[open_match.end():]
+        open_remainder = re.sub(r"^[\s,]+(?:(?:and|then|to)\s+)?", "", after, flags=re.IGNORECASE).strip(" ,.")
 
     low = cleaned.lower()
     is_maps_flow = any(k in low for k in ("map", "direction", "route", "walking", "driving"))
@@ -251,6 +254,12 @@ def decompose_intent_requirements(intent_text: str) -> list[TaskRequirement]:
                     _add("destination", f"Enter destination {dest}", dest)
         if not reqs:
             _add("generic", cleaned[:160], cleaned[:120])
+        elif (
+            len(reqs) == 1
+            and reqs[0].kind == "open_app"
+            and len(re.findall(r"[A-Za-z0-9]", open_remainder)) >= 6
+        ):
+            _add("generic", open_remainder[:160], open_remainder[:120])
 
     # Enforced safety / user-requested negative constraints.
     if _NEG_START_NAV_RE.search(cleaned):
@@ -476,9 +485,9 @@ class TaskStateManager:
                     (
                         el
                         for el, blob in el_blobs
-                        if el.role == "switch"
-                        and el.checked is want_checked
+                        if el.role in ("switch", "checkbox", "radio", "list_item", "button")
                         and name_part in blob
+                        and (el.checked is want_checked or (want_checked and el.selected is True))
                     ),
                     None,
                 )
@@ -521,20 +530,21 @@ class TaskStateManager:
         """Independent completion gate preventing premature completion claims."""
         if not self.task.requirements:
             return bool(obs_evidence), ([] if obs_evidence else ["Verified screen evidence"])
-        # Single-generic tasks can complete when planner supplies concrete evidence.
-        if (
-            len(
-                [r for r in self.task.requirements if not r.is_constraint]
-            )
-            == 1
-            and self.task.requirements[0].kind == "generic"
-            and bool(obs_evidence)
-        ):
+        # Single-generic tasks (or compound tasks where all non-generic requirements
+        # like open_app are already verified) can complete when planner supplies concrete evidence.
+        non_constraints = [r for r in self.task.requirements if not r.is_constraint]
+        non_generic_unmet = [
+            r.description
+            for r in non_constraints
+            if r.kind != "generic" and r.status != "verified"
+        ]
+        has_generic = any(r.kind == "generic" for r in non_constraints)
+        if has_generic and not non_generic_unmet and bool(obs_evidence):
             return True, []
         missing = [
             r.description
-            for r in self.task.requirements
-            if not r.is_constraint and r.status != "verified"
+            for r in non_constraints
+            if r.status != "verified"
         ]
         return len(missing) == 0, missing
 
@@ -710,4 +720,12 @@ class TaskStateManager:
             lines.append(
                 "user_corrections: " + " | ".join(list(self.conversation.user_corrections)[-3:])
             )
+        if self.conversation.notes:
+            recent_notes = [
+                scrub_sensitive_text(note)
+                for note in list(self.conversation.notes)[-4:]
+            ]
+            recent_notes = [note for note in recent_notes if note]
+            if recent_notes:
+                lines.append("recent_user_notes: " + " | ".join(recent_notes))
         return "\n".join(lines)

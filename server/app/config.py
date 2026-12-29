@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     saathi_env: SaathiEnv = Field(default="local", alias="SAATHI_ENV")
     allow_auto_mode: bool = Field(default=True, alias="ALLOW_AUTO_MODE")
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_live_model: str = Field(default="gemini-4-live", alias="GEMINI_LIVE_MODEL")
+    gemini_live_model: str = Field(default="gemini-live-1", alias="GEMINI_LIVE_MODEL")
     primary_agent_model: str = Field(
         default="gemini-helium", alias="PRIMARY_AGENT_MODEL"
     )
@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     )
     auth_token_ttl_seconds: int = Field(
         default=1800, ge=60, le=86400, alias="AUTH_TOKEN_TTL_SECONDS"
+    )
+    auth_oidc_audience: str | None = Field(
+        default=None, alias="AUTH_OIDC_AUDIENCE"
     )
     max_sessions_per_user: int = Field(
         default=1, ge=1, le=50, alias="MAX_SESSIONS_PER_USER"
@@ -92,6 +95,12 @@ class Settings(BaseSettings):
     max_audio_bytes: int = Field(default=65_536, ge=1024, le=262_144)
     highlight_timeout_seconds: float = Field(default=1.5, ge=0.05, le=10.0)
     guide_inactivity_seconds: float = Field(default=18.0, ge=0.05, le=120.0)
+    enable_session_resumption: bool = Field(
+        default=True, alias="ENABLE_SESSION_RESUMPTION"
+    )
+    trust_proxy_headers: bool = Field(
+        default=True, alias="TRUST_PROXY_HEADERS"
+    )
     enable_task_state_manager: bool = Field(
         default=True, alias="SAATHI_ENABLE_TASK_STATE_MANAGER"
     )
@@ -104,8 +113,17 @@ class Settings(BaseSettings):
     enable_human_intervention_commands: bool = Field(
         default=True, alias="SAATHI_ENABLE_HUMAN_INTERVENTION_COMMANDS"
     )
-    queue_maxsize: int = Field(default=64, ge=4, le=1024)
-    audio_queue_maxsize: int = Field(default=32, ge=4, le=256)
+    enable_versioned_audio_framing: bool = Field(
+        default=True, alias="SAATHI_ENABLE_VERSIONED_AUDIO_FRAMING"
+    )
+    enable_time_bounded_audio: bool = Field(
+        default=True, alias="SAATHI_ENABLE_TIME_BOUNDED_AUDIO"
+    )
+    enable_step_narration: bool = Field(
+        default=True, alias="SAATHI_ENABLE_STEP_NARRATION"
+    )
+    queue_maxsize: int = Field(default=128, ge=4, le=1024)
+    audio_queue_maxsize: int = Field(default=96, ge=4, le=256)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8080, ge=1, le=65535)
 
@@ -138,6 +156,14 @@ class Settings(BaseSettings):
             return _generate_ephemeral_secret()
         if isinstance(value, SecretStr) and not value.get_secret_value().strip():
             return _generate_ephemeral_secret()
+        return value
+
+    @field_validator("auth_oidc_audience", mode="before")
+    @classmethod
+    def _normalize_auth_oidc_audience(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
         return value
 
     def raw_auth_secret(self) -> str:
@@ -268,16 +294,22 @@ class Settings(BaseSettings):
             "geminiKeyConfigured": self.has_real_gemini_key(),
             "allowFixtureMode": self.allow_fixture_mode,
             "authRequired": self.auth_required,
+            "authBootstrapEnabled": bool(self.auth_oidc_audience),
             "authTokenTtlSeconds": self.auth_token_ttl_seconds,
             "defaultVoiceId": self.default_voice_id,
             "maxSessionsPerUser": self.max_sessions_per_user,
             "perUserRateLimitPerMin": self.per_user_rate_limit_per_min,
             "maxConcurrentSessions": self.max_concurrent_sessions,
             "maxLiveSessionsPerDay": self.max_live_sessions_per_day,
+            "enableSessionResumption": self.enable_session_resumption,
+            "trustProxyHeaders": self.trust_proxy_headers,
             "enableTaskStateManager": self.enable_task_state_manager,
             "enableMilestoneNarration": self.enable_milestone_narration,
             "enableSharedTargetResolver": self.enable_shared_target_resolver,
             "enableHumanInterventionCommands": self.enable_human_intervention_commands,
+            "enableVersionedAudioFraming": self.enable_versioned_audio_framing,
+            "enableTimeBoundedAudio": self.enable_time_bounded_audio,
+            "enableStepNarration": self.enable_step_narration,
         }
 
 

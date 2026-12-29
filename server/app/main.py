@@ -6,10 +6,14 @@ import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import hmac
+import inspect
+import ipaddress
+import json
 import logging
 from pathlib import Path
 import time
 from typing import Deque
+from urllib import error as urllib_error, parse as urllib_parse, request as urllib_request
 
 from fastapi import FastAPI, Header, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse, JSONResponse
@@ -49,6 +53,75 @@ class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     token: str | None = Field(default=None, max_length=1024)
+
+
+class BootstrapTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    idToken: str = Field(min_length=1, max_length=8192)
+
+
+_GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+
+
+def _is_truthy_email_verified(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return False
+
+
+def _default_verify_google_id_token(
+    id_token: str,
+    expected_audience: str,
+) -> dict[str, object] | None:
+    """Verify a Google OIDC ID token against tokeninfo without logging the token."""
+    cleaned = id_token.strip()
+    audience = expected_audience.strip()
+    if not cleaned or not audience:
+        return None
+    query = urllib_parse.urlencode({"id_token": cleaned})
+    url = f"{_GOOGLE_TOKENINFO_URL}?{query}"
+    req = urllib_request.Request(url, method="GET")
+    try:
+        with urllib_request.urlopen(req, timeout=5.0) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return None
+            raw = resp.read()
+    except (urllib_error.HTTPError, urllib_error.URLError, TimeoutError, OSError):
+        return None
+
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+
+    aud = payload.get("aud")
+    sub = payload.get("sub")
+    if not isinstance(aud, str) or not isinstance(sub, str) or not sub.strip():
+        return None
+    if not hmac.compare_digest(aud.strip().encode("utf-8"), audience.encode("utf-8")):
+        return None
+
+    if "email_verified" in payload and not _is_truthy_email_verified(
+        payload.get("email_verified")
+    ):
+        return None
+
+    exp = payload.get("exp")
+    if exp is not None:
+        try:
+            exp_int = int(exp)
+        except (TypeError, ValueError):
+            return None
+        if exp_int <= int(time.time()):
+            return None
+
+    return payload
 
 
 _WS_BEARER_SUBPROTOCOL_PREFIX = "saathi.bearer."
@@ -149,6 +222,59 @@ class ConnectionGuard:
                 self.active_sessions -= 1
 
 
+def _extract_client_ip(ws: WebSocket, trust_proxy_headers: bool) -> str:
+    """Resolve client IP, honoring X-Forwarded-For only behind a trusted proxy."""
+    fallback = ws.client.host if ws.client else "unknown"
+    if not trust_proxy_headers:
+        return fallback
+    forwarded = ws.headers.get("x-forwarded-for")
+    if not forwarded:
+        return fallback
+    for raw_part in forwarded.split(","):
+        cleaned = "".join(
+            ch for ch in raw_part.strip() if ord(ch) >= 32 and ord(ch) != 127
+        )
+        if not cleaned:
+            continue
+        if len(cleaned) > 64:
+            return fallback
+        try:
+            return str(ipaddress.ip_address(cleaned))
+        except ValueError:
+            return fallback
+    return fallback
+
+
+async def _close_genai_client(client: object | None) -> None:
+    """Best-effort close of a shared google-genai Client (async and sync)."""
+    if client is None:
+        return
+    aio = getattr(client, "aio", None)
+    if aio is not None:
+        aclose = getattr(aio, "aclose", None)
+        if callable(aclose):
+            try:
+                res = aclose()
+                if inspect.isawaitable(res):
+                    await res
+            except Exception as exc:
+                logger.warning(
+                    "shared_genai_client_aclose_failed err=%s",
+                    type(exc).__name__,
+                )
+    close = getattr(client, "close", None)
+    if callable(close):
+        try:
+            res = close()
+            if inspect.isawaitable(res):
+                await res
+        except Exception as exc:
+            logger.warning(
+                "shared_genai_client_close_failed err=%s",
+                type(exc).__name__,
+            )
+
+
 def _is_origin_allowed(origin: str | None, host: str | None, allowed: set[str]) -> bool:
     # Non-browser clients (e.g., Android native OkHttp or test clients) omit Origin.
     if not origin:
@@ -180,6 +306,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.is_shutting_down = False
+        genai_client = None
+        if cfg.has_real_gemini_key():
+            try:
+                from google import genai
+
+                genai_client = genai.Client(
+                    api_key=cfg.raw_gemini_api_key(),
+                    http_options={"api_version": "v1beta"},
+                )
+            except Exception as exc:
+                logger.warning(
+                    "shared_genai_client_init_failed err=%s",
+                    type(exc).__name__,
+                )
+                genai_client = None
+        app.state.genai_client = genai_client
         yield
         app.state.is_shutting_down = True
         async with registry_lock:
@@ -210,6 +352,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 logger.warning(
                     "graceful_shutdown_timeout active=%d", len(items)
                 )
+        await _close_genai_client(getattr(app.state, "genai_client", None))
+        app.state.genai_client = None
 
     app = FastAPI(title="Saathi Server", version="0.2.0", lifespan=lifespan)
     app.state.settings = cfg
@@ -220,6 +364,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.is_shutting_down = False
     app.state.concurrency_sem = concurrency_sem
     app.state.active_registry = active_registry
+    app.state.genai_client = None
+    app.state.verify_id_token = _default_verify_google_id_token
 
     def _require_http_auth(
         authorization: str | None,
@@ -254,6 +400,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "env": cfg.saathi_env,
                 "mode": cfg.resolve_mode("auto"),
                 "autoModeEnabled": cfg.allow_auto_mode,
+                "authRequired": cfg.auth_required,
                 "geminiKeyConfigured": cfg.has_real_gemini_key(),
                 "fixtureMode": cfg.saathi_agent_mode == "fixture" and cfg.allow_fixture_mode,
                 "activeSessions": guard.active_sessions,
@@ -381,6 +528,105 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             }
         )
 
+    @app.post("/api/auth/bootstrap")
+    async def api_auth_bootstrap(req: BootstrapTokenRequest) -> JSONResponse:
+        expected_audience = (cfg.auth_oidc_audience or "").strip()
+        if not expected_audience:
+            return JSONResponse(
+                {
+                    "error": "AUTH_BOOTSTRAP_UNCONFIGURED",
+                    "message": "External identity provider not configured.",
+                },
+                status_code=501,
+            )
+
+        verifier = getattr(app.state, "verify_id_token", None) or _default_verify_google_id_token
+        try:
+            if verifier is _default_verify_google_id_token:
+                verified = await asyncio.to_thread(
+                    verifier, req.idToken, expected_audience
+                )
+            else:
+                result = verifier(req.idToken, expected_audience)
+                if inspect.isawaitable(result):
+                    verified = await result
+                else:
+                    verified = result
+        except AuthError as exc:
+            metrics.record_error(exc.code)
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+        except Exception as exc:
+            logger.warning("auth_bootstrap_verifier_failed err=%s", type(exc).__name__)
+            metrics.record_error("AUTH_INVALID")
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+
+        if not isinstance(verified, dict):
+            metrics.record_error("AUTH_INVALID")
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+
+        aud = verified.get("aud")
+        if aud is not None:
+            if not isinstance(aud, str) or not hmac.compare_digest(
+                aud.strip().encode("utf-8"),
+                expected_audience.encode("utf-8"),
+            ):
+                metrics.record_error("AUTH_INVALID")
+                return JSONResponse(
+                    {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                    status_code=401,
+                )
+
+        if "email_verified" in verified and not _is_truthy_email_verified(
+            verified.get("email_verified")
+        ):
+            metrics.record_error("AUTH_INVALID")
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+
+        raw_sub = verified.get("sub")
+        if not isinstance(raw_sub, str) or not raw_sub.strip():
+            metrics.record_error("AUTH_INVALID")
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+
+        try:
+            token_str, claims = issue_token(
+                raw_sub.strip(),
+                cfg.raw_auth_secret(),
+                ttl_seconds=cfg.auth_token_ttl_seconds,
+                scope="session",
+            )
+        except AuthError as exc:
+            metrics.record_error(exc.code)
+            return JSONResponse(
+                {"error": "AUTH_INVALID", "message": "Invalid or unverified identity token."},
+                status_code=401,
+            )
+
+        return JSONResponse(
+            {
+                "token": token_str,
+                "tokenType": "Bearer",
+                "userId": claims.sub,
+                "expiresAt": claims.exp,
+                "ttlSeconds": cfg.auth_token_ttl_seconds,
+                "scope": claims.scope,
+            }
+        )
+
     @app.post("/api/auth/refresh")
     async def api_auth_refresh(
         body: RefreshRequest | None = None,
@@ -486,7 +732,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
                     return
 
-        client_ip = ws.client.host if ws.client else "unknown"
+        client_ip = _extract_client_ip(
+            ws, bool(getattr(cfg, "trust_proxy_headers", True))
+        )
         ok, err_reason = await guard.try_acquire(client_ip)
         if not ok:
             if err_reason == "rate_limited":
@@ -528,6 +776,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 live_quota_tracker=live_quota,
                 metrics=metrics,
                 user_id=user_key,
+                genai_client=getattr(app.state, "genai_client", None),
             )
 
             # Enforce per-user concurrency / rate limit when a user identity is known
@@ -563,6 +812,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             started_at = time.monotonic()
             logger.info("session=%s connected", controller.session_id)
 
+            # Transport-level keepalive uses RFC 6455 WS ping/pong configured in
+            # uvicorn (--ws-ping-interval 30 --ws-ping-timeout 20) and OkHttp so
+            # strict ServerMessage decoders (Android/web) never see an untyped
+            # JSON heartbeat frame and cfg.idle_timeout_seconds still measures
+            # real client activity on ws.receive().
             while not controller.stopped and not getattr(
                 app.state, "is_shutting_down", False
             ):

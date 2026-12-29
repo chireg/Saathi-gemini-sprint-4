@@ -4,6 +4,8 @@ import android.os.Build
 import com.saathi.app.BuildConfig
 import com.saathi.app.accessibility.ExtractionResult
 import com.saathi.app.accessibility.UniversalExtractionResult
+import com.saathi.app.audio.AudioDiagnosticsSnapshot
+import com.saathi.app.audio.AudioDiagnosticsTracker
 import com.saathi.app.audio.PipelineLatencyTracker
 import com.saathi.app.audio.TranscriptStreamMerger
 import com.saathi.app.error.SaathiError
@@ -51,6 +53,16 @@ object SaathiSessionState {
 
     /** Thread-safe rolling latency telemetry tracker for screen sync, actions, and audio flush. */
     val latencyTracker = PipelineLatencyTracker()
+
+    /** Privacy-safe real-time audio synchronization diagnostics (no audio/transcripts/UI text). */
+    val audioDiagnosticsTracker = AudioDiagnosticsTracker()
+    val audioDiagnostics: StateFlow<AudioDiagnosticsSnapshot> = audioDiagnosticsTracker.flow
+
+    /** Negotiated binary audio framing protocol (0 = legacy raw PCM24k, 1 = SAAT v1 envelope). */
+    val audioFrameProtocol = AtomicInteger(0)
+
+    private val _activeNarrationId = MutableStateFlow<String?>(null)
+    val activeNarrationId: MutableStateFlow<String?> = _activeNarrationId
 
     private val assistantTranscriptMerger = TranscriptStreamMerger()
     private val userTranscriptMerger = TranscriptStreamMerger()
@@ -360,6 +372,9 @@ object SaathiSessionState {
             _handoffBannerText.value = null
             assistantTranscriptMerger.reset()
             userTranscriptMerger.reset()
+            audioDiagnosticsTracker.reset()
+            audioFrameProtocol.set(0)
+            activeNarrationId.value = null
             inFlightAutoAction.set(false)
             hadUncertainActionOnDisconnect.set(false)
             lastSnapshotHash = null
@@ -564,6 +579,9 @@ object SaathiSessionState {
             _handoffBannerText.value = null
             assistantTranscriptMerger.reset()
             userTranscriptMerger.reset()
+            audioDiagnosticsTracker.reset()
+            audioFrameProtocol.set(0)
+            activeNarrationId.value = null
             inFlightAutoAction.set(false)
             hadUncertainActionOnDisconnect.set(false)
             stateMachine.transition(SessionPhase.WAITING_FOR_USER, reason = "task_completed")
@@ -611,6 +629,9 @@ object SaathiSessionState {
         _latestTranscript.value = null
         assistantTranscriptMerger.reset()
         userTranscriptMerger.reset()
+        audioDiagnosticsTracker.reset()
+        audioFrameProtocol.set(0)
+        activeNarrationId.value = null
         _latestGuidance.value = null
         _latestCompletion.value = null
         _latestError.value = null

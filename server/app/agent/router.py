@@ -652,6 +652,7 @@ class AdaptiveRouter:
         l3_model: str = DEFAULT_L3_MODEL,
         cloud_callable: CloudStepCallable | None = None,
         api_key: str | None = None,
+        genai_client: Any | None = None,
         network_quality: NetworkQuality = "good",
         routing_mode: RoutingMode = "adaptive",
         max_cache_size: int = 256,
@@ -661,10 +662,21 @@ class AdaptiveRouter:
         self.l3_model = l3_model if l3_model in COMPAT_L3_MODELS else l3_model
         self._cloud_callable = cloud_callable
         self._api_key = api_key
+        self._client: Any | None = genai_client
         self.network_quality: NetworkQuality = network_quality
         self.routing_mode: RoutingMode = routing_mode
         self._max_cache_size = max_cache_size
         self._l0_cache: dict[str, AgentStepResponse] = {}
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            from google import genai
+
+            self._client = genai.Client(
+                api_key=self._api_key,
+                http_options={"api_version": "v1beta"},
+            )
+        return self._client
 
     def clear_cache(self) -> None:
         self._l0_cache.clear()
@@ -677,7 +689,11 @@ class AdaptiveRouter:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
     def _has_cloud_backend(self) -> bool:
-        return self._cloud_callable is not None or bool(self._api_key)
+        return (
+            self._cloud_callable is not None
+            or self._client is not None
+            or bool(self._api_key)
+        )
 
     def _try_local_l0(
         self,
@@ -1334,7 +1350,7 @@ class AdaptiveRouter:
                     decision.level, decision.model_id, prompt_context, obs
                 )
                 return cloud_step, decision, False
-            if self._api_key:
+            if self._client is not None or self._api_key:
                 cloud_step = self._call_google_genai(
                     decision.model_id, prompt_context, obs
                 )
@@ -1374,13 +1390,9 @@ class AdaptiveRouter:
         prompt_context: dict[str, Any],
         obs: ScreenObservationMessage,
     ) -> AgentStepResponse:
-        from google import genai
         from google.genai import types
 
-        client = genai.Client(
-            api_key=self._api_key,
-            http_options={"api_version": "v1beta"},
-        )
+        client = self._get_client()
         system_prompt = (
             "You are Saathi, a calm, patient, app-agnostic screen guide for older adults.\n"
             "STEP 1 — CHECK COMPLETION & FORM PROGRESS FIRST:\n"

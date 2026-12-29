@@ -126,6 +126,7 @@ export interface StartMessage {
   micAvailable: boolean;
   goal: GoalSpec | null;
   mode: RequestedSessionMode;
+  audioFrameProtocol?: number;
 }
 
 export interface LanguageMessage {
@@ -224,6 +225,7 @@ export interface SessionReadyMessage {
   audioInHz: number;
   audioOutHz: number;
   fixtureMode: boolean;
+  audioFrameProtocol?: number;
 }
 
 export interface StateMessage {
@@ -313,6 +315,29 @@ function hasExactKeys(obj: Record<string, unknown>, allowed: readonly string[]):
   if (keys.length !== allowed.length) return false;
   const set = new Set(allowed);
   return keys.every((k) => set.has(k));
+}
+
+function hasAllowedKeysWithOptional(
+  obj: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[]
+): boolean {
+  const keys = Object.keys(obj);
+  const reqSet = new Set(required);
+  const optSet = new Set(optional);
+  let requiredCount = 0;
+  for (const k of keys) {
+    if (reqSet.has(k)) {
+      requiredCount += 1;
+    } else if (!optSet.has(k)) {
+      return false;
+    }
+  }
+  return requiredCount === reqSet.size;
+}
+
+function isAudioFrameProtocol(v: unknown): v is number {
+  return v === 0 || v === 1;
 }
 
 function isString(v: unknown): v is string {
@@ -410,12 +435,17 @@ export function validateClientMessage(value: unknown): value is ClientMessage {
   switch (value.type) {
     case "start":
       return (
-        hasExactKeys(value, ["type", "clientKind", "locale", "micAvailable", "goal", "mode"]) &&
+        hasAllowedKeysWithOptional(
+          value,
+          ["type", "clientKind", "locale", "micAvailable", "goal", "mode"],
+          ["audioFrameProtocol"]
+        ) &&
         value.clientKind === "web_sim" &&
         isString(value.locale) &&
         isBool(value.micAvailable) &&
         (value.goal === null || isValidGoalSpec(value.goal)) &&
-        isOneOf(value.mode, SESSION_MODES)
+        isOneOf(value.mode, SESSION_MODES) &&
+        (value.audioFrameProtocol === undefined || isAudioFrameProtocol(value.audioFrameProtocol))
       );
     case "language":
       return (
@@ -528,23 +558,29 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   switch (parsed.type) {
     case "session_ready":
       if (
-        hasExactKeys(parsed, [
-          "type",
-          "sessionId",
-          "modelId",
-          "mode",
-          "locale",
-          "audioInHz",
-          "audioOutHz",
-          "fixtureMode",
-        ]) &&
+        hasAllowedKeysWithOptional(
+          parsed,
+          [
+            "type",
+            "sessionId",
+            "modelId",
+            "mode",
+            "locale",
+            "audioInHz",
+            "audioOutHz",
+            "fixtureMode",
+          ],
+          ["audioFrameProtocol"]
+        ) &&
         isString(parsed.sessionId) &&
         isString(parsed.modelId) &&
         isOneOf(parsed.mode, ACTIVE_MODES) &&
         isString(parsed.locale) &&
         isNonNegInt(parsed.audioInHz) &&
         isNonNegInt(parsed.audioOutHz) &&
-        isBool(parsed.fixtureMode)
+        isBool(parsed.fixtureMode) &&
+        (parsed.audioFrameProtocol === undefined ||
+          isAudioFrameProtocol(parsed.audioFrameProtocol))
       ) {
         return parsed as unknown as SessionReadyMessage;
       }

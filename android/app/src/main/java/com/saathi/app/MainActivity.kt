@@ -37,6 +37,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.saathi.app.audio.AudioDiagnosticsSnapshot
 import com.saathi.app.audio.OnboardingSpeaker
 import com.saathi.app.audio.SaathiMicrophoneService
 import com.saathi.app.languages.LanguageRegistry
@@ -144,6 +145,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var caregiverTrustedPhoneInput: EditText
     private lateinit var wsUrlInput: EditText
     private lateinit var caregiverSaveFeedback: TextView
+    private lateinit var audioDiagnosticsCard: View
+    private lateinit var audioDiagnosticsHeader: View
+    private lateinit var audioDiagnosticsToggleLabel: TextView
+    private lateinit var audioDiagnosticsBody: View
+    private lateinit var audioDiagnosticsText: TextView
+    private var audioDiagnosticsExpanded = false
     private var caregiverAdvancedUnlocked = false
     private var lastCaregiverLangIndex = -1
     private var lastCaregiverVoiceIndex = -1
@@ -380,6 +387,11 @@ class MainActivity : AppCompatActivity() {
         caregiverTrustedPhoneInput = findViewById(R.id.caregiverTrustedPhoneInput)
         wsUrlInput = findViewById(R.id.wsUrlInput)
         caregiverSaveFeedback = findViewById(R.id.caregiverSaveFeedback)
+        audioDiagnosticsCard = findViewById(R.id.audioDiagnosticsCard)
+        audioDiagnosticsHeader = findViewById(R.id.audioDiagnosticsHeader)
+        audioDiagnosticsToggleLabel = findViewById(R.id.audioDiagnosticsToggleLabel)
+        audioDiagnosticsBody = findViewById(R.id.audioDiagnosticsBody)
+        audioDiagnosticsText = findViewById(R.id.audioDiagnosticsText)
 
         homeStatusDot = findViewById(R.id.homeStatusDot)
         homeStatusLabel = findViewById(R.id.homeStatusLabel)
@@ -816,6 +828,20 @@ class MainActivity : AppCompatActivity() {
             UiPreferences.saveTrustedPersonPhone(this, caregiverTrustedPhoneInput.text?.toString().orEmpty())
             if (!router.navigateBack()) router.navigateTo(SaathiScreen.HOME, clearStack = true)
         }
+
+        if (BuildConfig.DEBUG) {
+            audioDiagnosticsCard.visibility = View.VISIBLE
+            audioDiagnosticsBody.visibility = if (audioDiagnosticsExpanded) View.VISIBLE else View.GONE
+            audioDiagnosticsToggleLabel.text = if (audioDiagnosticsExpanded) "Hide" else "Show"
+            audioDiagnosticsText.text = formatAudioDiagnostics(SaathiSessionState.audioDiagnostics.value)
+            audioDiagnosticsHeader.setOnClickListener {
+                audioDiagnosticsExpanded = !audioDiagnosticsExpanded
+                audioDiagnosticsBody.visibility = if (audioDiagnosticsExpanded) View.VISIBLE else View.GONE
+                audioDiagnosticsToggleLabel.text = if (audioDiagnosticsExpanded) "Hide" else "Show"
+            }
+        } else {
+            audioDiagnosticsCard.visibility = View.GONE
+        }
     }
 
     // Screen 5: Home Screen
@@ -836,7 +862,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val startListener = View.OnClickListener {
-            startGuidanceSession()
+            if (SaathiSessionState.sessionActive.value &&
+                SaathiSessionState.status.value != SessionStatus.DISCONNECTED
+            ) {
+                if (SaathiSessionState.pausedReason.value != null) {
+                    resumeSession()
+                }
+            } else {
+                startGuidanceSession()
+            }
             router.navigateTo(SaathiScreen.SKYLIVE)
         }
         homeHeroOrb.setOnClickListener(startListener)
@@ -862,6 +896,8 @@ class MainActivity : AppCompatActivity() {
             router.navigateTo(SaathiScreen.SKYLIVE)
             commandInput.requestFocus()
         }
+        findViewById<TextView>(R.id.homeVersionText).text =
+            "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
     }
 
     private fun startWithExamplePrompt(prompt: String) {
@@ -1109,7 +1145,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.settingsVersionText).text =
-            "${getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}"
+            "${getString(R.string.app_name)} v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
         refreshSettingsUi()
     }
 
@@ -1129,10 +1165,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectExecutionMode(mode: ExecutionMode) {
+        val changed = SaathiSessionState.executionMode.value != mode
         UiPreferences.saveExecutionMode(this, mode)
         SaathiSessionState.setExecutionMode(mode)
         refreshExecutionModeUi()
-        if (SaathiSessionState.sessionActive.value) {
+        if (changed && SaathiSessionState.sessionActive.value) {
             SaathiSessionState.send(ExecutionModeMessage(mode))
         }
     }
@@ -1352,12 +1389,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectLanguage(locale: String) {
+        val changed = !SaathiSessionState.locale.value.equals(locale, ignoreCase = true)
         onboardingSpeaker.stop()
         LanguageRegistry.saveLocale(this, locale)
         SaathiSessionState.setLocale(locale)
         applyLocaleDirection(locale)
         refreshSettingsUi()
-        if (SaathiSessionState.sessionActive.value) {
+        if (changed && SaathiSessionState.sessionActive.value) {
             val gen = SaathiSessionState.nextPlaybackGen()
             SaathiSessionState.audioInterruptHandler?.invoke(gen)
             SaathiSessionState.send(InterruptMessage(InterruptReason.LANGUAGE_CHANGE, gen))
@@ -1919,6 +1957,35 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        if (BuildConfig.DEBUG) {
+            lifecycleScope.launch {
+                SaathiSessionState.audioDiagnostics.collectLatest { snap ->
+                    if (::audioDiagnosticsText.isInitialized) {
+                        audioDiagnosticsText.text = formatAudioDiagnostics(snap)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun formatAudioDiagnostics(snap: AudioDiagnosticsSnapshot): String = buildString {
+        appendLine("category: ${snap.currentNarrationCategory}")
+        appendLine("narrationId: ${snap.activeNarrationId ?: "-"}")
+        appendLine("playbackGen: ${snap.playbackGeneration}")
+        appendLine("activeScreenVer: ${snap.activeScreenVersion}")
+        appendLine("sourceScreenVer: ${snap.sourceScreenVersion}")
+        appendLine("bufferedAudioMs: ${"%.1f".format(Locale.US, snap.bufferedAudioMs)}")
+        appendLine("audioTrackPendingMs: ${"%.1f".format(Locale.US, snap.audioTrackPendingMs)}")
+        appendLine("chunksReceived: ${snap.chunksReceived}")
+        appendLine("chunksPlayed: ${snap.chunksPlayed}")
+        appendLine("cancelledUtterances: ${snap.cancelledUtterances}")
+        appendLine("stalePacketsRejected: ${snap.stalePacketsRejected}")
+        appendLine("audioUnderruns: ${snap.audioUnderruns}")
+        appendLine("modelInferenceLatencyMs: ${snap.modelInferenceLatencyMs}")
+        appendLine("firstAudioChunkLatencyMs: ${snap.firstAudioChunkLatencyMs}")
+        appendLine("playbackStartLatencyMs: ${snap.playbackStartLatencyMs}")
+        appendLine("actionExecutionElapsedMs: ${snap.actionExecutionElapsedMs}")
+        append("narrationToActionSkewMs: ${snap.narrationToActionSkewMs}")
     }
 
     private fun dp(value: Int): Int =

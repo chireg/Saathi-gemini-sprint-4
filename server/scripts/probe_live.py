@@ -1,4 +1,4 @@
-"""Live probe script for Gemini Live API (`gemini-4-live`).
+"""Live probe script for Gemini Live API (`gemini-live-1`, via `settings.gemini_live_model`).
 
 Verifies GEMINI_API_KEY presence, opens a v1beta live session, streams a short
 16 kHz PCM silence burst + text prompt triggering read_controls tool round trip,
@@ -89,28 +89,49 @@ async def main() -> int:
                     got_any_msg = False
                     async for msg in session.receive():
                         got_any_msg = True
+                        go_away = getattr(msg, "go_away", None)
+                        if go_away is not None:
+                            time_left = getattr(go_away, "time_left", None)
+                            print(
+                                _sanitize(
+                                    f"GO_AWAY received (time_left={time_left})"
+                                )
+                            )
                         sc = getattr(msg, "server_content", None)
                         tc = getattr(msg, "tool_call", None)
                         raw_data = getattr(msg, "data", None)
                         # Ignore non-turn metadata events (e.g. session_resumption_update)
                         if sc is None and tc is None and not raw_data:
                             continue
-                        if first_response_ms is None:
-                            first_response_ms = (time.monotonic() - t_connected) * 1000
 
-                        chunk_len = 0
+                        audio_chunks: list[bytes] = []
                         if sc and getattr(sc, "model_turn", None):
                             for part in getattr(sc.model_turn, "parts", None) or []:
                                 inline = getattr(part, "inline_data", None)
                                 if inline and getattr(inline, "data", None):
-                                    chunk_len += len(bytes(inline.data))
-                        if chunk_len == 0 and raw_data:
-                            chunk_len = len(bytes(raw_data))
-                        if chunk_len > 0:
+                                    audio_chunks.append(bytes(inline.data))
+                        if not audio_chunks and raw_data:
+                            audio_chunks.append(bytes(raw_data))
+
+                        # Filter empty chunks and leading <= 4-byte all-zero 24 kHz PCM artifacts
+                        # before counting got_audio=True or recording first_response_ms (TTFA).
+                        valid_chunk_len = 0
+                        for chunk in audio_chunks:
+                            if not chunk:
+                                continue
+                            if not got_audio and len(chunk) <= 4 and not any(chunk):
+                                continue
+                            valid_chunk_len += len(chunk)
+
+                        if valid_chunk_len > 0:
+                            if first_response_ms is None:
+                                first_response_ms = (time.monotonic() - t_connected) * 1000
                             got_audio = True
-                            audio_bytes += chunk_len
+                            audio_bytes += valid_chunk_len
 
                         if tc and getattr(tc, "function_calls", None):
+                            if first_response_ms is None:
+                                first_response_ms = (time.monotonic() - t_connected) * 1000
                             got_tool = True
                             responses = [
                                 types.FunctionResponse(
