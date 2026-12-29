@@ -26,7 +26,10 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.saathi.app.BuildConfig
 import com.saathi.app.R
 import com.saathi.app.overlay.HighlightOverlayManager
+import com.saathi.app.overlay.TouchPassThroughGate
 import com.saathi.app.privacy.LocalPrivacyGuard
+import com.saathi.app.privacy.WindowSecurityClassifier
+import com.saathi.app.privacy.WindowSecurityState
 import com.saathi.app.protocol.ALLOWED_CLOCK_PACKAGE_SET
 import com.saathi.app.protocol.ActionKind
 import com.saathi.app.protocol.ActionResultMessage
@@ -42,6 +45,7 @@ import com.saathi.app.protocol.PauseReason
 import com.saathi.app.protocol.PerformActionMessage
 import com.saathi.app.protocol.RepeatMessage
 import com.saathi.app.protocol.SessionPhase
+import com.saathi.app.session.InspectionCoalescer
 import com.saathi.app.session.SaathiSessionState
 import com.saathi.app.session.ScreenSnapshot
 import com.saathi.app.session.ScreenStateRepository
@@ -82,7 +86,16 @@ class SaathiAccessibilityService : AccessibilityService() {
     private lateinit var universalExtractor: UniversalScreenExtractor
     private lateinit var clockExtractor: ClockNodeExtractor
     private var overlayManager: HighlightOverlayManager? = null
+    private val inspectionCoalescer = InspectionCoalescer()
+    private val touchPassThroughGate = TouchPassThroughGate(
+        setPassThrough = { passThrough -> overlayManager?.setTouchPassThrough(passThrough) },
+        clearHighlight = { overlayManager?.clearHighlightSync() },
+    )
     private var debounceJob: Job? = null
+    private var nullRootRetryJob: Job? = null
+    private var nullRootRetryCount: Int = 0
+    @Volatile
+    private var pendingInspectAfterAction: Boolean = false
     private var privacySafeCheckJob: Job? = null
     private var activeActionJob: Job? = null
     @Volatile
@@ -214,7 +227,10 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
         SaathiSessionState.forceInspectHandler = {
             SaathiSessionState.lastSnapshotHash = null
-            SaathiSessionState.lastUniversalHash = null
+            SaathiSessionState.lastObservedUniversalHash = null
+            SaathiSessionState.lastSentUniversalHash = null
+            SaathiSessionState.lastUniversalLayoutHash = null
+            inspectionCoalescer.reset()
             scheduleInspection()
         }
         SaathiSessionState.safeResumeVerifier = {
@@ -360,11 +376,19 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
 
         // Immediate local privacy check on foreground package/activity (before waiting for debounce).
+        val quickActivity = lastActivityName.takeIf { lastActivityPackage == rootPkg }
+        val quickSecurity = evaluateWindowSecurity(
+            windowInfo = null,
+            rootNode = rootNode,
+            packageName = rootPkg,
+            activityName = quickActivity,
+        )
         val quickVerdict = LocalPrivacyGuard.evaluate(
             packageName = rootPkg,
             root = null,
-            isSecureWindow = false,
-            activityName = lastActivityName.takeIf { lastActivityPackage == rootPkg },
+            isSecureWindow = quickSecurity == WindowSecurityState.KNOWN_SECURE,
+            activityName = quickActivity,
+            windowSecurityState = quickSecurity,
         )
         if (quickVerdict.isBlocked) {
             rootNode?.let { recycleSafely(it) }
@@ -418,8 +442,11 @@ class SaathiAccessibilityService : AccessibilityService() {
             lastObservedPackage = effectivePkg
         }
         if (packageChanged) {
-            SaathiSessionState.lastUniversalHash = null
+            SaathiSessionState.lastObservedUniversalHash = null
+            SaathiSessionState.lastSentUniversalHash = null
+            SaathiSessionState.lastUniversalLayoutHash = null
             SaathiSessionState.lastSnapshotHash = null
+            nullRootRetryCount = 0
             overlayManager?.clearHighlight()
             scheduleInspection(delayMs = 150L)
             return
@@ -521,9 +548,23 @@ class SaathiAccessibilityService : AccessibilityService() {
     }
 
     private fun scheduleInspection(delayMs: Long = 220L) {
+        if (SaathiSessionState.inFlightAutoAction.get()) {
+            pendingInspectAfterAction = true
+            return
+        }
+        val effectiveDelay = inspectionCoalescer.nextDelayMs(
+            nowMs = SystemClock.elapsedRealtime(),
+            requestedDelayMs = delayMs,
+        )
+        if (debounceJob?.isActive == true && effectiveDelay == 0L) {
+            return
+        }
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            delay(delayMs)
+            if (effectiveDelay > 0L) {
+                delay(effectiveDelay)
+            }
+            inspectionCoalescer.markStarted()
             inspectCurrentWindow()
         }
     }
@@ -531,12 +572,51 @@ class SaathiAccessibilityService : AccessibilityService() {
     private fun inspectCurrentWindow() {
         if (!SaathiSessionState.sessionActive.value ||
             SaathiSessionState.pausedReason.value != null ||
-            SaathiSessionState.privacyRestricted.value ||
-            SaathiSessionState.inFlightAutoAction.get()
+            SaathiSessionState.privacyRestricted.value
         ) {
+            nullRootRetryCount = 0
             return
         }
-        val (rootNode, windowId, keyboardVisible) = findBestActiveWindowRoot() ?: return
+        if (SaathiSessionState.inFlightAutoAction.get()) {
+            pendingInspectAfterAction = true
+            return
+        }
+        val selectedWindow = findBestActiveWindowRoot()
+        if (selectedWindow == null) {
+            if (nullRootRetryCount < MAX_NULL_ROOT_RETRIES) {
+                nullRootRetryCount += 1
+                nullRootRetryJob?.cancel()
+                nullRootRetryJob = scope.launch {
+                    delay(NULL_ROOT_RETRY_DELAY_MS)
+                    if (SaathiSessionState.sessionActive.value &&
+                        SaathiSessionState.pausedReason.value == null &&
+                        !SaathiSessionState.privacyRestricted.value
+                    ) {
+                        inspectCurrentWindow()
+                    }
+                }
+            }
+            return
+        }
+        nullRootRetryCount = 0
+        nullRootRetryJob?.cancel()
+        val (rootNode, windowId, keyboardVisible) = selectedWindow
+
+        val rootActivity = try {
+            lastActivityName.takeIf { lastActivityPackage == rootNode.packageName?.toString() }
+        } catch (_: RuntimeException) {
+            null
+        }
+        val securityState = evaluateWindowSecurity(
+            windowInfo = null,
+            rootNode = rootNode,
+            packageName = try {
+                rootNode.packageName?.toString()
+            } catch (_: RuntimeException) {
+                null
+            },
+            activityName = rootActivity,
+        )
 
         val snapshotTree = try {
             snapshotFromNode(rootNode, parent = null, depth = 0, maxDepth = 36)
@@ -563,9 +643,11 @@ class SaathiAccessibilityService : AccessibilityService() {
             timestampMs = System.currentTimeMillis(),
             appLabel = resolveAppLabel(rootPkg),
             activityName = lastActivityName.takeIf { lastActivityPackage == rootPkg },
-            isSecureWindow = false,
+            isSecureWindow = securityState == WindowSecurityState.KNOWN_SECURE,
             goalRev = SaathiSessionState.goalRev.get(),
             guidanceRev = SaathiSessionState.guidanceRev.get(),
+            windowId = windowId,
+            windowSecurityState = securityState,
         )
 
         if (universalResult.privacyVerdict.isBlocked) {
@@ -601,8 +683,9 @@ class SaathiAccessibilityService : AccessibilityService() {
 
         val inClock = rootPkg in ALLOWED_CLOCK_PACKAGE_SET
         SaathiSessionState.setInClockForeground(inClock)
+        val layoutHash = universalExtractor.computeLayoutHash(universalResult.localBoundsMap)
 
-        if (universalResult.semanticHash != SaathiSessionState.lastUniversalHash) {
+        if (universalResult.semanticHash != SaathiSessionState.lastSentUniversalHash) {
             val snapshot = ScreenSnapshot(
                 sessionId = SaathiSessionState.screenRepository.currentSessionId(),
                 sessionGeneration = SaathiSessionState.screenRepository.sessionGeneration,
@@ -624,7 +707,8 @@ class SaathiAccessibilityService : AccessibilityService() {
             val accepted = SaathiSessionState.screenRepository.publish(snapshot)
             if (accepted) {
                 overlayManager?.clearHighlight()
-                SaathiSessionState.lastUniversalHash = universalResult.semanticHash
+                SaathiSessionState.lastObservedUniversalHash = universalResult.semanticHash
+                SaathiSessionState.lastUniversalLayoutHash = layoutHash
                 SaathiSessionState.screenRev.set(candidateRev)
                 SaathiSessionState.recordUniversalExtraction(universalResult)
 
@@ -634,17 +718,32 @@ class SaathiAccessibilityService : AccessibilityService() {
                     SaathiSessionState.transitionPhase(SessionPhase.LISTENING, reason = "screen_observed")
                 }
 
-                // Send Protocol v2 universal observation for ANY foreground app.
-                SaathiSessionState.send(universalResult.observation)
+                // Commit lastSentUniversalHash ONLY when send() returns true.
+                val sent = SaathiSessionState.send(universalResult.observation)
+                if (sent) {
+                    SaathiSessionState.lastSentUniversalHash = universalResult.semanticHash
+                }
             }
-        } else {
-            // Keep local bounds fresh on unchanged semantic screen and refresh active highlight.
-            SaathiSessionState.recordUniversalExtraction(universalResult)
-            overlayManager?.refreshActiveHighlight(universalResult, SaathiSessionState.latestExtraction)
+        } else if (layoutHash != SaathiSessionState.lastUniversalLayoutHash) {
+            // Geometry-only relayout: keep the COMMITTED screenRev (never stamp candidateRev).
+            val committedRev = SaathiSessionState.screenRev.get()
+            val committedObs = universalResult.observation.copy(screenVersion = committedRev)
+            val boundsUpdated = SaathiSessionState.screenRepository.updateBoundsForCommittedRevision(
+                committedRev = committedRev,
+                windowId = windowId,
+                updatedBoundsMap = universalResult.localBoundsMap,
+                updatedObservation = committedObs,
+            )
+            if (boundsUpdated) {
+                val committedExtraction = universalResult.copy(observation = committedObs)
+                SaathiSessionState.lastUniversalLayoutHash = layoutHash
+                SaathiSessionState.recordUniversalExtraction(committedExtraction)
+                overlayManager?.refreshActiveHighlight(committedExtraction, SaathiSessionState.latestExtraction)
+            }
         }
 
-        // Step 2: Keep ClockNodeExtractor as fallback regression helper for allowlisted Clock apps.
-        if (inClock) {
+        // Step 2: Emit legacy v1 ControlsMessage ONLY when explicitly in v1 fallback mode.
+        if (inClock && !SaathiSessionState.v2ProtocolActive) {
             val clockExtraction = clockExtractor.extract(snapshotTree, SaathiSessionState.screenRev.get())
             if (clockExtraction.isClockForeground) {
                 val clockHash = clockExtractor.snapshotHash(clockExtraction)
@@ -654,7 +753,7 @@ class SaathiAccessibilityService : AccessibilityService() {
                 } else {
                     SaathiSessionState.lastSnapshotHash = clockHash
                     SaathiSessionState.latestExtraction = clockExtraction
-                    SaathiSessionState.send(
+                    val sent = SaathiSessionState.send(
                         ControlsMessage(
                             screen = clockExtraction.screen,
                             screenRev = SaathiSessionState.screenRev.get(),
@@ -665,6 +764,9 @@ class SaathiAccessibilityService : AccessibilityService() {
                             persistedAlarms = clockExtraction.persistedAlarms,
                         )
                     )
+                    if (!sent) {
+                        SaathiSessionState.lastSnapshotHash = null
+                    }
                 }
             }
         }
@@ -746,21 +848,34 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
 
         val (vw, vh) = readViewportSize()
+        val repo = SaathiSessionState.screenRepository
         val currentRev = SaathiSessionState.screenRev.get()
-        var effectiveSnapshot = SaathiSessionState.latestUniversalExtraction
-        if (actionMsg.targetElementId != null &&
-            (effectiveSnapshot == null || effectiveSnapshot.observation.elements.none { it.id == actionMsg.targetElementId })
-        ) {
-            val drift = currentRev - actionMsg.screenVersion
-            val cached = SaathiSessionState.findUniversalExtraction(actionMsg.screenVersion)
-            if (drift in 0..2 &&
-                cached != null &&
-                !cached.privacyVerdict.isBlocked &&
-                cached.observation.appPackage == effectiveSnapshot?.observation?.appPackage
-            ) {
-                effectiveSnapshot = cached
+        val capturedSnapshot = repo.latestSnapshot.value
+        val capturedGen = repo.sessionGeneration
+        val capturedWindowId = capturedSnapshot?.windowId
+        val effectiveSnapshot = SaathiSessionState.latestUniversalExtraction
+
+        fun revalidateBeforeDispatch(expectedBounds: LocalBounds?): Boolean {
+            if (SaathiSessionState.executionMode.value != ExecutionMode.AUTO) return false
+            if (!SaathiSessionState.sessionActive.value) return false
+            if (SaathiSessionState.pausedReason.value != null) return false
+            if (SaathiSessionState.privacyRestricted.value) return false
+            if (repo.sessionGeneration != capturedGen) return false
+            if (SaathiSessionState.screenRev.get() != currentRev) return false
+            val liveSnap = repo.latestSnapshot.value
+            if (capturedWindowId != null && liveSnap?.windowId != capturedWindowId) return false
+            if (liveSnap != null && !repo.validateResponse(capturedGen, currentRev, actionMsg.guidanceRev.toLong())) {
+                return false
             }
+            if (expectedBounds != null) {
+                val targetId = actionMsg.targetElementId ?: return false
+                val liveBounds = liveSnap?.localBoundsMap?.get(targetId)
+                    ?: SaathiSessionState.latestUniversalExtraction?.localBoundsMap?.get(targetId)
+                if (liveBounds != expectedBounds) return false
+            }
+            return true
         }
+
         val validation = AutoActionSafetyGuard.validate(
             actionMsg = actionMsg,
             executionMode = SaathiSessionState.executionMode.value,
@@ -776,32 +891,14 @@ class SaathiAccessibilityService : AccessibilityService() {
             displayBottom = vh,
         )
         if (validation is ActionValidation.Blocked) {
-            // If an already-focused editable bar renumbered right as the keyboard opened,
-            // fall back safely to typing directly into the focused non-password editable node.
-            val canFallbackType = actionMsg.action == ActionKind.TYPE_TEXT &&
-                validation.reason == "element_not_found" &&
-                SaathiSessionState.executionMode.value == ExecutionMode.AUTO &&
-                SaathiSessionState.sessionActive.value &&
-                SaathiSessionState.pausedReason.value == null &&
-                !SaathiSessionState.privacyRestricted.value &&
-                !actionMsg.text.isNullOrBlank() &&
-                !LocalPrivacyGuard.isSensitiveText(actionMsg.text)
-            if (canFallbackType) {
-                val typed = setTextOnEditableNode(actionMsg.text.trim(), submit = actionMsg.submit)
-                if (BuildConfig.DEBUG) {
-                    Log.i(ACTION_LOG_TAG, "action=type_text method=focused_fallback ok=$typed")
-                }
-                emitActionResult(typed, if (typed) null else "type_failed")
-                if (typed) {
-                    SaathiSessionState.lastUniversalHash = null
-                    scheduleInspection(delayMs = 420L)
-                }
-                return
-            }
             emitActionResult(false, validation.reason)
             return
         }
         val allowed = validation as ActionValidation.Allowed
+        if (!revalidateBeforeDispatch(allowed.bounds)) {
+            emitActionResult(false, "stale_screen_rev")
+            return
+        }
 
         val shortLabel = when (actionMsg.action) {
             ActionKind.OPEN_APP -> "Opening ${allowed.label}"
@@ -938,20 +1035,16 @@ class SaathiAccessibilityService : AccessibilityService() {
                         HighlightMessage(
                             requestId = "auto_${actionMsg.requestId}",
                             controlId = actionMsg.targetElementId,
-                            screenRev = SaathiSessionState.screenRev.get(),
-                            goalRev = SaathiSessionState.goalRev.get(),
-                            guidanceRev = SaathiSessionState.guidanceRev.get(),
+                            screenRev = currentRev,
+                            goalRev = actionMsg.goalRev,
+                            guidanceRev = actionMsg.guidanceRev,
                             cueLabel = actionMsg.cueLabel.ifBlank { allowed.label },
                         ),
                         SaathiSessionState.latestUniversalExtraction,
                         SaathiSessionState.latestExtraction,
                     )
                     delay(120L)
-                    if (SaathiSessionState.executionMode.value != ExecutionMode.AUTO ||
-                        !SaathiSessionState.sessionActive.value ||
-                        SaathiSessionState.pausedReason.value != null ||
-                        SaathiSessionState.privacyRestricted.value
-                    ) {
+                    if (!revalidateBeforeDispatch(bounds)) {
                         overlayManager?.clearHighlightSync()
                         emitActionResult(false, "cancelled_during_preview")
                         return
@@ -1010,21 +1103,17 @@ class SaathiAccessibilityService : AccessibilityService() {
                         HighlightMessage(
                             requestId = "auto_${actionMsg.requestId}",
                             controlId = actionMsg.targetElementId,
-                            screenRev = SaathiSessionState.screenRev.get(),
-                            goalRev = SaathiSessionState.goalRev.get(),
-                            guidanceRev = SaathiSessionState.guidanceRev.get(),
+                            screenRev = currentRev,
+                            goalRev = actionMsg.goalRev,
+                            guidanceRev = actionMsg.guidanceRev,
                             cueLabel = actionMsg.cueLabel.ifBlank { allowed.label },
                         ),
                         SaathiSessionState.latestUniversalExtraction,
                         SaathiSessionState.latestExtraction,
                     )
                     delay(120L)
-                    // Re-check safety & user mode after the 120ms preview window.
-                    if (SaathiSessionState.executionMode.value != ExecutionMode.AUTO ||
-                        !SaathiSessionState.sessionActive.value ||
-                        SaathiSessionState.pausedReason.value != null ||
-                        SaathiSessionState.privacyRestricted.value
-                    ) {
+                    // Re-check generation, screenRev, windowId, mode, pause, privacy, and bounds after preview.
+                    if (!revalidateBeforeDispatch(bounds)) {
                         overlayManager?.clearHighlightSync()
                         emitActionResult(false, "cancelled_during_preview")
                         return
@@ -1070,34 +1159,20 @@ class SaathiAccessibilityService : AccessibilityService() {
                         emitActionResult(false, "missing_text_or_bounds")
                         return
                     }
-                    var typed = setTextOnNodeAtBounds(bounds, text, submit = actionMsg.submit)
-                    if (!typed) {
-                        // Some search/location bars open an editable EditText only after being tapped.
-                        val cx = edgeSafeTapX(bounds, vw)
-                        val cy = (bounds.top + bounds.bottom) / 2f
-                        withOverlayPassThrough {
-                            dispatchTapGesture(cx, cy, vw, vh)
-                        }
-                        needsPostActionInspect = true
-                        for (attempt in 1..3) {
-                            delay(280L)
-                            if (SaathiSessionState.executionMode.value != ExecutionMode.AUTO ||
-                                !SaathiSessionState.sessionActive.value ||
-                                SaathiSessionState.pausedReason.value != null ||
-                                SaathiSessionState.privacyRestricted.value
-                            ) {
-                                break
-                            }
-                            typed = setTextOnNodeAtBounds(bounds, text, submit = actionMsg.submit) ||
-                                setTextOnEditableNode(text, submit = actionMsg.submit)
-                            if (typed) break
-                        }
+                    if (!revalidateBeforeDispatch(bounds)) {
+                        emitActionResult(false, "stale_screen_rev")
+                        return
                     }
+                    val writeResult = setTextOnUniqueEditableNodeAtBounds(
+                        target = bounds,
+                        text = text,
+                        submit = actionMsg.submit,
+                    )
                     if (BuildConfig.DEBUG) {
-                        Log.i(ACTION_LOG_TAG, "action=type_text ok=$typed")
+                        Log.i(ACTION_LOG_TAG, "action=type_text ok=${writeResult.first} reason=${writeResult.second ?: "none"}")
                     }
-                    emitActionResult(typed, if (typed) null else "type_failed")
-                    if (typed) {
+                    emitActionResult(writeResult.first, writeResult.second)
+                    if (writeResult.first) {
                         needsPostActionInspect = true
                     }
                 }
@@ -1106,8 +1181,14 @@ class SaathiAccessibilityService : AccessibilityService() {
             SaathiSessionState.inFlightAutoAction.set(false)
             SaathiSessionState.setActiveActionLabel(null)
             pushActorStateToOverlay()
-            if (needsPostActionInspect) {
-                SaathiSessionState.lastUniversalHash = null
+            val shouldInspect = needsPostActionInspect || pendingInspectAfterAction
+            pendingInspectAfterAction = false
+            if (shouldInspect) {
+                if (needsPostActionInspect) {
+                    SaathiSessionState.lastObservedUniversalHash = null
+                    SaathiSessionState.lastSentUniversalHash = null
+                    SaathiSessionState.lastUniversalLayoutHash = null
+                }
                 val settleDelayMs = if (actionMsg.action == ActionKind.TYPE_TEXT) 420L else 280L
                 scheduleInspection(delayMs = settleDelayMs)
             }
@@ -1277,81 +1358,83 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun setTextOnNodeAtBounds(target: LocalBounds, text: String, submit: Boolean = true): Boolean {
-        val root = findBestActiveRootNode() ?: return false
+    private fun setTextOnUniqueEditableNodeAtBounds(
+        target: LocalBounds,
+        text: String,
+        submit: Boolean = false,
+    ): Pair<Boolean, String?> {
+        val root = findBestActiveRootNode() ?: return false to "element_not_found"
         return try {
-            val match = findBestNodeMatchingBounds(root, target, requireEditable = true)
-                ?: return false
-            if (match.isPassword) return false
-            match.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            when (val matchResult = findUniqueEditableNodeAtBounds(root, target)) {
+                EditableMatchResult.NotFound -> false to "element_not_found"
+                EditableMatchResult.Ambiguous -> false to "ambiguous_target"
+                is EditableMatchResult.Unique -> {
+                    val match = matchResult.item
+                    if (match.isPassword) return false to "privacy_blocked"
+                    match.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                    }
+                    val setOk = match.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    if (setOk && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        match.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    }
+                    if (setOk) true to null else false to "type_failed"
+                }
             }
-            val setOk = match.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            if (setOk && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                match.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-            }
-            setOk
         } catch (_: RuntimeException) {
-            false
+            false to "type_failed"
         } finally {
             recycleSafely(root)
         }
     }
 
-    private fun setTextOnEditableNode(text: String, submit: Boolean = true): Boolean {
-        val root = findBestActiveRootNode() ?: return false
-        return try {
-            var focusedTarget: AccessibilityNodeInfo? = null
-            var fallbackEditable: AccessibilityNodeInfo? = null
-            val stack = ArrayDeque<AccessibilityNodeInfo>()
-            stack.addLast(root)
-            var visited = 0
-            while (stack.isNotEmpty() && visited < 450) {
-                val node = stack.removeLast()
-                visited += 1
-                if (!node.isVisibleToUser || !node.isEnabled || node.isPassword) {
-                    if (node !== root) recycleSafely(node)
-                    continue
-                }
-                if (node.isEditable) {
-                    if (node.isFocused) {
-                        focusedTarget = node
-                        break
-                    } else if (fallbackEditable == null) {
-                        fallbackEditable = node
-                    }
-                }
-                val childCount = node.childCount.coerceAtMost(64)
-                for (i in 0 until childCount) {
-                    node.getChild(i)?.let { stack.addLast(it) }
-                }
-                if (node !== root && node !== fallbackEditable) recycleSafely(node)
+    private fun findUniqueEditableNodeAtBounds(
+        root: AccessibilityNodeInfo,
+        target: LocalBounds,
+    ): EditableMatchResult<AccessibilityNodeInfo> {
+        val candidates = mutableListOf<EditableTargetMatcher.Candidate<AccessibilityNodeInfo>>()
+        val collectedNodes = mutableListOf<AccessibilityNodeInfo>()
+        val rect = Rect()
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+
+        while (stack.isNotEmpty() && visited < 400) {
+            val node = stack.removeLast()
+            visited += 1
+            if (node.isEditable && !node.isPassword) {
+                node.getBoundsInScreen(rect)
+                candidates.add(
+                    EditableTargetMatcher.Candidate(
+                        item = node,
+                        bounds = LocalBounds(rect.left, rect.top, rect.right, rect.bottom),
+                        visible = node.isVisibleToUser,
+                        enabled = node.isEnabled,
+                        editable = node.isEditable,
+                        password = node.isPassword,
+                    )
+                )
+                collectedNodes.add(node)
             }
-            val chosen = focusedTarget ?: fallbackEditable ?: return false
-            try {
-                chosen.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                chosen.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                val args = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-                }
-                val setOk = chosen.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                if (setOk && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    chosen.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-                }
-                setOk
-            } finally {
-                if (chosen !== root) recycleSafely(chosen)
-                if (fallbackEditable != null && fallbackEditable !== chosen && fallbackEditable !== root) {
-                    recycleSafely(fallbackEditable)
-                }
+            val childCount = node.childCount.coerceAtMost(64)
+            for (i in 0 until childCount) {
+                node.getChild(i)?.let { stack.addLast(it) }
             }
-        } catch (_: RuntimeException) {
-            false
-        } finally {
-            recycleSafely(root)
+            if (node !== root && node !in collectedNodes) {
+                recycleSafely(node)
+            }
         }
+
+        val result = EditableTargetMatcher.findUnique(candidates, target)
+        val keep = (result as? EditableMatchResult.Unique)?.item
+        for (node in collectedNodes) {
+            if (node !== root && node !== keep) {
+                recycleSafely(node)
+            }
+        }
+        return result
     }
 
     private fun findBestNodeMatchingBounds(
@@ -1407,16 +1490,8 @@ class SaathiAccessibilityService : AccessibilityService() {
         return (caps and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
     }
 
-    private suspend fun <T> withOverlayPassThrough(block: suspend () -> T): T {
-        overlayManager?.clearHighlightSync()
-        overlayManager?.setTouchPassThrough(true)
-        delay(60L)
-        return try {
-            block()
-        } finally {
-            overlayManager?.setTouchPassThrough(false)
-        }
-    }
+    private suspend fun <T> withOverlayPassThrough(block: suspend () -> T): T =
+        touchPassThroughGate.run(block)
 
     private suspend fun dispatchTapGesture(
         x: Float,
@@ -1841,10 +1916,56 @@ class SaathiAccessibilityService : AccessibilityService() {
         return activeRoot
     }
 
+    private fun evaluateWindowSecurity(
+        windowInfo: AccessibilityWindowInfo?,
+        rootNode: AccessibilityNodeInfo?,
+        packageName: String?,
+        activityName: String?,
+    ): WindowSecurityState {
+        val dataSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                rootNode?.isAccessibilityDataSensitive == true
+            } catch (_: RuntimeException) {
+                false
+            }
+        } else {
+            false
+        }
+        val effectivePkg = packageName ?: try {
+            windowInfo?.root?.let { r ->
+                val p = r.packageName?.toString()
+                recycleSafely(r)
+                p
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
+        return WindowSecurityClassifier.classify(
+            packageName = effectivePkg,
+            activityName = activityName,
+            accessibilityDataSensitive = dataSensitive,
+            flagSecure = false,
+            keyguardLocked = isDeviceLocked(),
+            hasRootNode = rootNode != null,
+        )
+    }
+
     private fun verifyCurrentWindowIsSafe(): Boolean {
         val rootNode = findBestActiveRootNode()
             ?: return true // No third-party window visible (e.g., user is inside Saathi itself).
 
+        val rootPkg = try {
+            rootNode.packageName?.toString()
+        } catch (_: RuntimeException) {
+            null
+        }
+        val activity = lastActivityName.takeIf { lastActivityPackage == rootPkg }
+        val securityState = evaluateWindowSecurity(
+            windowInfo = null,
+            rootNode = rootNode,
+            packageName = rootPkg,
+            activityName = activity,
+        )
         val snapshotTree = try {
             snapshotFromNode(rootNode, parent = null, depth = 0, maxDepth = 28)
         } finally {
@@ -1858,8 +1979,9 @@ class SaathiAccessibilityService : AccessibilityService() {
         val verdict = LocalPrivacyGuard.evaluate(
             packageName = snapshotTree.packageName,
             root = snapshotTree,
-            isSecureWindow = false,
+            isSecureWindow = securityState == WindowSecurityState.KNOWN_SECURE,
             activityName = lastActivityName.takeIf { lastActivityPackage == snapshotTree.packageName },
+            windowSecurityState = securityState,
         )
         return !verdict.isBlocked
     }
@@ -1929,6 +2051,13 @@ class SaathiAccessibilityService : AccessibilityService() {
         } catch (_: RuntimeException) {
             null
         }
+        val activity = lastActivityName.takeIf { lastActivityPackage == rootPkg }
+        val securityState = evaluateWindowSecurity(
+            windowInfo = null,
+            rootNode = rootNode,
+            packageName = rootPkg,
+            activityName = activity,
+        )
         rootNode?.let { recycleSafely(it) }
         if (rootPkg == packageName) {
             overlayManager?.removeAll()
@@ -1938,8 +2067,9 @@ class SaathiAccessibilityService : AccessibilityService() {
             val verdict = LocalPrivacyGuard.evaluate(
                 packageName = rootPkg,
                 root = null,
-                isSecureWindow = false,
-                activityName = lastActivityName.takeIf { lastActivityPackage == rootPkg },
+                isSecureWindow = securityState == WindowSecurityState.KNOWN_SECURE,
+                activityName = activity,
+                windowSecurityState = securityState,
             )
             if (verdict.isBlocked) {
                 triggerPrivacyLock(verdict)
@@ -2077,6 +2207,10 @@ class SaathiAccessibilityService : AccessibilityService() {
 
     private fun cleanup() {
         debounceJob?.cancel()
+        nullRootRetryJob?.cancel()
+        nullRootRetryCount = 0
+        pendingInspectAfterAction = false
+        inspectionCoalescer.reset()
         emptyFallbackJob?.cancel()
         privacySafeCheckJob?.cancel()
         actionDedupeTracker.clear()
@@ -2127,5 +2261,7 @@ class SaathiAccessibilityService : AccessibilityService() {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val ACTION_LOG_TAG = "SaathiAction"
         private const val PRIVACY_LOG_TAG = "SaathiPrivacy"
+        private const val MAX_NULL_ROOT_RETRIES = 2
+        private const val NULL_ROOT_RETRY_DELAY_MS = 180L
     }
 }

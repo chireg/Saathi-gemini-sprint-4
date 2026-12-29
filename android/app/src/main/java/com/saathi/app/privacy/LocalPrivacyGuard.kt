@@ -29,6 +29,62 @@ data class PrivacyVerdict(
 }
 
 /**
+ * Window-level security classification passed into [LocalPrivacyGuard.evaluate].
+ *
+ * Because Android does not always expose `FLAG_SECURE` to AccessibilityService,
+ * callers report [KNOWN_SECURE] when platform APIs confirm sensitivity (e.g. API 34+
+ * `isAccessibilityDataSensitive`) and [UNCERTAIN_SENSITIVE] when contextual signals
+ * indicate a likely protected surface. Both fail closed.
+ */
+enum class WindowSecurityState {
+    SAFE,
+    UNKNOWN,
+    UNCERTAIN_SENSITIVE,
+    KNOWN_SECURE,
+}
+
+/**
+ * Pure JVM-testable helper combining platform security flags with conservative
+ * sensitive-context signals.
+ */
+object WindowSecurityClassifier {
+    private val SENSITIVE_ACTIVITY_RE = Regex(
+        """(?:confirmdevicecredential|biometric|keyguard|bouncer|lockpattern|pinentry|pin_entry|passwordentry|loginactivity|signinactivity|authactivity|otpactivity|pinactivity|checkoutactivity|paymentactivity|billingactivity|upiactivity|cardentry|kycactivity|verifyidentity)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun classify(
+        packageName: String?,
+        activityName: String?,
+        accessibilityDataSensitive: Boolean = false,
+        flagSecure: Boolean = false,
+        keyguardLocked: Boolean = false,
+        hasRootNode: Boolean = true,
+    ): WindowSecurityState {
+        if (flagSecure || accessibilityDataSensitive) {
+            return WindowSecurityState.KNOWN_SECURE
+        }
+        val pkg = packageName?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (pkg.isNotEmpty() && (
+                LocalPrivacyGuard.isBankingOrPaymentPackage(pkg) ||
+                    LocalPrivacyGuard.isPasswordManagerPackage(pkg) ||
+                    LocalPrivacyGuard.isAuthenticatorPackage(pkg)
+                )
+        ) {
+            return WindowSecurityState.KNOWN_SECURE
+        }
+        if (keyguardLocked && pkg.isNotEmpty()) {
+            return WindowSecurityState.UNCERTAIN_SENSITIVE
+        }
+        val act = activityName?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (act.isNotEmpty() && SENSITIVE_ACTIVITY_RE.containsMatchIn(act)) {
+            return WindowSecurityState.UNCERTAIN_SENSITIVE
+        }
+        return if (hasRootNode) WindowSecurityState.UNKNOWN else WindowSecurityState.UNKNOWN
+    }
+}
+
+/**
  * Local-only privacy enforcement engine evaluated BEFORE screen extraction or network transmission.
  *
  * Detects:
@@ -43,6 +99,7 @@ object LocalPrivacyGuard {
 
     const val REASON_NONE = "safe"
     const val REASON_SECURE_WINDOW = "secure_window_detected"
+    const val REASON_UNCERTAIN_SENSITIVE = "uncertain_sensitive_window"
     const val REASON_BANKING_APP = "banking_payment_app"
     const val REASON_PASSWORD_MANAGER = "password_manager_app"
     const val REASON_AUTHENTICATOR_APP = "authenticator_app"
@@ -286,13 +343,27 @@ object LocalPrivacyGuard {
         root: NodeSnapshot?,
         isSecureWindow: Boolean = false,
         activityName: String? = null,
+        windowSecurityState: WindowSecurityState = if (isSecureWindow) {
+            WindowSecurityState.KNOWN_SECURE
+        } else {
+            WindowSecurityState.UNKNOWN
+        },
     ): PrivacyVerdict {
-        if (isSecureWindow) {
+        if (isSecureWindow || windowSecurityState == WindowSecurityState.KNOWN_SECURE) {
             return PrivacyVerdict(
                 isBlocked = true,
                 muteMic = true,
                 reasonCode = REASON_SECURE_WINDOW,
                 userMessage = "Guidance paused because this screen is protected for your privacy.",
+                requiresExplicitResume = true,
+            )
+        }
+        if (windowSecurityState == WindowSecurityState.UNCERTAIN_SENSITIVE) {
+            return PrivacyVerdict(
+                isBlocked = true,
+                muteMic = true,
+                reasonCode = REASON_UNCERTAIN_SENSITIVE,
+                userMessage = "Guidance paused because this screen may contain protected information.",
                 requiresExplicitResume = true,
             )
         }

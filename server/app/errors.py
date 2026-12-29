@@ -275,6 +275,14 @@ ERROR_CATALOG: dict[str, _ErrorSpec] = {
         retry_after_ms=None,
         target_ui_state="WAITING_FOR_USER",
     ),
+    "POLICY_CHECK_FAILED": _ErrorSpec(
+        category=ErrorCategory.SAFETY,
+        user_message="Saathi paused automation because a safety check could not complete.",
+        recovery_action="Take over manually or continue in Guide Me mode.",
+        retryable=False,
+        retry_after_ms=None,
+        target_ui_state="WAITING_FOR_USER",
+    ),
     "INTERNAL_ERROR": _ErrorSpec(
         category=ErrorCategory.FATAL,
         user_message="Something unexpected went wrong on the server.",

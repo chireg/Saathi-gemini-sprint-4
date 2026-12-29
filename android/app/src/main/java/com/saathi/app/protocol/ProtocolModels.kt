@@ -911,7 +911,7 @@ data class PerformActionMessage(
     val targetElementId: String? = null,
     val text: String? = null,
     val appName: String? = null,
-    val submit: Boolean = true,
+    val submit: Boolean = false,
     val sliderPercent: Int? = null,
     val screenVersion: Int,
     val goalRev: Int,

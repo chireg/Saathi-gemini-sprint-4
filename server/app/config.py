@@ -58,6 +58,9 @@ class Settings(BaseSettings):
         default_factory=_generate_ephemeral_secret, alias="AUTH_SECRET"
     )
     auth_secret_explicit: bool = Field(default=False, exclude=True)
+    token_issuer_key: SecretStr | None = Field(
+        default=None, alias="SAATHI_TOKEN_ISSUER_KEY"
+    )
     auth_token_ttl_seconds: int = Field(
         default=1800, ge=60, le=86400, alias="AUTH_TOKEN_TTL_SECONDS"
     )
@@ -127,6 +130,12 @@ class Settings(BaseSettings):
     def raw_auth_secret(self) -> str:
         return self.auth_secret.get_secret_value()
 
+    def raw_token_issuer_key(self) -> str | None:
+        if self.token_issuer_key is None:
+            return None
+        raw = self.token_issuer_key.get_secret_value().strip()
+        return raw or None
+
     def validate_deployment_config(self) -> None:
         """Fail fast on insecure or incomplete staging/production settings."""
         if self.saathi_env not in ("staging", "production"):
@@ -148,6 +157,15 @@ class Settings(BaseSettings):
             if len(self.raw_auth_secret().strip()) < 32:
                 raise ValueError(
                     f"AUTH_SECRET must be at least 32 characters in {self.saathi_env}."
+                )
+            issuer_key = self.raw_token_issuer_key()
+            if not issuer_key:
+                raise ValueError(
+                    f"SAATHI_TOKEN_ISSUER_KEY must be explicitly configured in {self.saathi_env} when AUTH_REQUIRED=true."
+                )
+            if len(issuer_key) < 24:
+                raise ValueError(
+                    f"SAATHI_TOKEN_ISSUER_KEY must be at least 24 characters in {self.saathi_env}."
                 )
 
         if (

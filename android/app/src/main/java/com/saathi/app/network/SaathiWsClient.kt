@@ -3,13 +3,19 @@ package com.saathi.app.network
 import com.saathi.app.protocol.ClientMessage
 import com.saathi.app.protocol.SaathiJson
 import com.saathi.app.protocol.ServerMessage
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -219,6 +225,35 @@ class SaathiWsClient(
         old?.close(1000, reason)
     }
 
+    /**
+     * Attempts a single synchronous token refresh against `/api/auth/refresh` using
+     * the existing session token. Never logs the token or response body.
+     */
+    fun refreshAuthToken(wsUrl: String, currentToken: String): String? {
+        val cleanToken = currentToken.trim()
+        if (cleanToken.isEmpty() || '\r' in cleanToken || '\n' in cleanToken) return null
+        val refreshUrl = buildHttpRefreshUrl(wsUrl) ?: return null
+        val emptyBody = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = try {
+            Request.Builder()
+                .url(refreshUrl)
+                .post(emptyBody)
+                .header("Authorization", "Bearer $cleanToken")
+                .build()
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val raw = response.body?.string().orEmpty()
+                parseRefreshedToken(raw)
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     fun shutdown() {
         close("shutdown")
         client.dispatcher.executorService.shutdown()
@@ -229,5 +264,43 @@ class SaathiWsClient(
         const val DEFAULT_CONNECT_TIMEOUT_MS = 10_000L
         const val DEFAULT_PING_INTERVAL_SECONDS = 20L
         const val DEFAULT_LIVENESS_TIMEOUT_MS = 45_000L
+        const val CLOSE_REASON_AUTH_EXPIRED = "AUTH_EXPIRED"
+
+        fun isAuthExpiredReason(reason: String?): Boolean {
+            if (reason.isNullOrBlank()) return false
+            val normalized = reason.trim().uppercase()
+            return normalized == CLOSE_REASON_AUTH_EXPIRED || normalized.contains("AUTH_EXPIRED")
+        }
+
+        fun buildHttpRefreshUrl(wsUrl: String): String? {
+            val trimmed = wsUrl.trim()
+            val schemeReplaced = when {
+                trimmed.startsWith("wss://") -> "https://" + trimmed.removePrefix("wss://")
+                trimmed.startsWith("ws://") -> "http://" + trimmed.removePrefix("ws://")
+                else -> return null
+            }
+            val noFragment = schemeReplaced.substringBefore('#').substringBefore('?')
+            val schemeEnd = noFragment.indexOf("://")
+            if (schemeEnd < 0) return null
+            val pathStart = noFragment.indexOf('/', startIndex = schemeEnd + 3)
+            val origin = if (pathStart >= 0) noFragment.substring(0, pathStart) else noFragment
+            return if (origin.length > "https://".length || (origin.startsWith("http://") && origin.length > "http://".length)) {
+                "$origin/api/auth/refresh"
+            } else {
+                null
+            }
+        }
+
+        fun parseRefreshedToken(rawJson: String): String? {
+            if (rawJson.isBlank()) return null
+            return try {
+                val obj = Json.parseToJsonElement(rawJson).jsonObject
+                val token = obj["token"]?.jsonPrimitive?.content
+                    ?: obj["access_token"]?.jsonPrimitive?.content
+                token?.trim()?.takeIf { it.isNotEmpty() && '\r' !in it && '\n' !in it }
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 }

@@ -1444,12 +1444,16 @@ class MainActivity : AppCompatActivity() {
         if (hasMicPermission()) {
             textFallbackWsClient?.shutdown()
             textFallbackWsClient = null
+            val authToken = UiPreferences.loadSessionAuthToken(this)
             val startIntent = Intent(this, SaathiMicrophoneService::class.java)
                 .setAction(SaathiMicrophoneService.ACTION_START)
                 .putExtra(SaathiMicrophoneService.EXTRA_WS_URL, wsUrl)
                 .putExtra(SaathiMicrophoneService.EXTRA_LOCALE, locale)
                 .putExtra(SaathiMicrophoneService.EXTRA_VOICE_ID, voiceId)
                 .putExtra(SaathiMicrophoneService.EXTRA_SPEECH_RATE, speechRate)
+            if (!authToken.isNullOrBlank()) {
+                startIntent.putExtra(SaathiMicrophoneService.EXTRA_AUTH_TOKEN, authToken)
+            }
             ContextCompat.startForegroundService(this, startIntent)
         } else {
             SaathiSessionState.setLatestError(getString(R.string.error_mic_denied_fallback))
@@ -1549,7 +1553,8 @@ class MainActivity : AppCompatActivity() {
         SaathiSessionState.setPaused(null)
         SaathiSessionState.setSessionActive(true)
         SaathiSessionState.setStatus(SessionStatus.THINKING)
-        client.connect(wsUrl)
+        val authToken = UiPreferences.loadSessionAuthToken(this)
+        client.connect(wsUrl, authToken = authToken)
     }
 
     private fun resumeSession() {

@@ -200,10 +200,20 @@ object SaathiSessionState {
     var lastSnapshotHash: String? = null
 
     @Volatile
-    var lastUniversalHash: String? = null
+    var lastObservedUniversalHash: String? = null
 
     @Volatile
-    var messageSender: ((ClientMessage) -> Unit)? = null
+    var lastSentUniversalHash: String? = null
+
+    @Volatile
+    var lastUniversalLayoutHash: String? = null
+
+    /** True while Protocol v2 universal observations own screen guidance (suppresses duplicate v1 Clock controls). */
+    @Volatile
+    var v2ProtocolActive: Boolean = true
+
+    @Volatile
+    var messageSender: ((ClientMessage) -> Boolean)? = null
 
     @Volatile
     var highlightRenderer: ((HighlightMessage) -> Unit)? = null
@@ -342,7 +352,9 @@ object SaathiSessionState {
             inFlightAutoAction.set(false)
             hadUncertainActionOnDisconnect.set(false)
             lastSnapshotHash = null
-            lastUniversalHash = null
+            lastObservedUniversalHash = null
+            lastSentUniversalHash = null
+            lastUniversalLayoutHash = null
             latestExtraction = null
             clearUniversalExtractions()
             highlightClearer?.invoke("session_stopped")
@@ -402,7 +414,9 @@ object SaathiSessionState {
             overrideMessage = verdict.userMessage,
         )
         lastSnapshotHash = null
-        lastUniversalHash = null
+        lastObservedUniversalHash = null
+        lastSentUniversalHash = null
+        lastUniversalLayoutHash = null
         latestExtraction = null
         clearUniversalExtractions()
         screenRepository.bumpGeneration("privacy_lock")
@@ -545,9 +559,7 @@ object SaathiSessionState {
 
     fun nextPlaybackGen(): Int = playbackGen.incrementAndGet()
 
-    fun send(message: ClientMessage) {
-        messageSender?.invoke(message)
-    }
+    fun send(message: ClientMessage): Boolean = messageSender?.invoke(message) ?: false
 
     fun resetRevisions() {
         screenRev.set(0)
@@ -555,7 +567,9 @@ object SaathiSessionState {
         guidanceRev.set(0)
         playbackGen.set(0)
         lastSnapshotHash = null
-        lastUniversalHash = null
+        lastObservedUniversalHash = null
+        lastSentUniversalHash = null
+        lastUniversalLayoutHash = null
         latestExtraction = null
         clearUniversalExtractions()
         screenRepository.clear()

@@ -153,6 +153,7 @@ def test_all_20_error_catalog_codes_serialize_cleanly() -> None:
         "DUPLICATE_SESSION",
         "INVALID_PAYLOAD",
         "SAFETY_REFUSED",
+        "POLICY_CHECK_FAILED",
         "INTERNAL_ERROR",
     }
     assert set(ERROR_CATALOG.keys()) == expected_codes

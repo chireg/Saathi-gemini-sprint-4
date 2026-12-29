@@ -675,9 +675,18 @@ export function parseServerMessage(raw: string): ServerMessage | null {
   }
 }
 
+export const WS_BEARER_SUBPROTOCOL_PREFIX = "saathi.bearer." as const;
+
 export function buildWebSocketUrl(loc: Pick<Location, "protocol" | "host"> = window.location): string {
   const wsProto = loc.protocol === "https:" ? "wss:" : "ws:";
   return `${wsProto}//${loc.host}/ws`;
+}
+
+export function buildWebSocketProtocols(token?: string | null): string[] | undefined {
+  if (typeof token !== "string") return undefined;
+  const trimmed = token.trim();
+  if (!trimmed) return undefined;
+  return [`${WS_BEARER_SUBPROTOCOL_PREFIX}${trimmed}`];
 }
 
 // ============================================================================

@@ -199,6 +199,7 @@ class HighlightOverlayManager(
     private var activeHighlightBounds: LocalBounds? = null
     private var ringAdded: Boolean = false
     private var assistantAdded: Boolean = false
+    private var passThroughCount: Int = 0
     private var drawerExpanded: Boolean = false
     private var preferredSide: EdgeSide = EdgeSide.RIGHT
     private var preferredY: Int = -1
@@ -228,6 +229,18 @@ class HighlightOverlayManager(
     ) {
         mainHandler.post {
             val displayRect = currentUsableScreenRect()
+            val repo = SaathiSessionState.screenRepository
+            if (repo.latestSnapshot.value != null &&
+                !repo.validateResponse(
+                    sessionGeneration = repo.sessionGeneration,
+                    screenRevision = highlight.screenRev,
+                    requestId = highlight.guidanceRev.toLong(),
+                )
+            ) {
+                clearHighlightInternal()
+                emitResult(highlight, rendered = false, reason = "stale_screen_rev")
+                return@post
+            }
             val resolution = HighlightTargetResolver.resolve(
                 highlight = highlight,
                 universalSnapshot = universalSnapshot,
@@ -307,13 +320,22 @@ class HighlightOverlayManager(
      * Temporarily toggles `FLAG_NOT_TOUCHABLE` on Saathi's floating overlay window so
      * injected `AccessibilityService.dispatchGesture` strokes never hit or get cancelled
      * by the floating orb/chip window.
+     *
+     * Reference-counted and idempotent on the main thread so Stop always becomes
+     * touchable again after any cancellation (before, during, or after delay).
      */
     fun setTouchPassThrough(passThrough: Boolean) {
         val apply = {
+            if (passThrough) {
+                passThroughCount += 1
+            } else {
+                passThroughCount = (passThroughCount - 1).coerceAtLeast(0)
+            }
+            val shouldBePassThrough = passThroughCount > 0
             val container = assistantRoot
             val params = assistantParams
             if (container != null && params != null && (assistantAdded || container.windowToken != null)) {
-                val updatedFlags = if (passThrough) {
+                val updatedFlags = if (shouldBePassThrough) {
                     params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 } else {
                     params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -1028,6 +1050,7 @@ class HighlightOverlayManager(
         orbView?.stopAnimation()
         val wasAdded = assistantAdded
         assistantAdded = false
+        passThroughCount = 0
         assistantRoot?.let { view ->
             try {
                 if (wasAdded || view.windowToken != null) {

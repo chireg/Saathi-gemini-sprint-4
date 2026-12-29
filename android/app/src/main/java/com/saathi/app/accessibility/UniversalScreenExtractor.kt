@@ -2,6 +2,7 @@ package com.saathi.app.accessibility
 
 import com.saathi.app.privacy.LocalPrivacyGuard
 import com.saathi.app.privacy.PrivacyVerdict
+import com.saathi.app.privacy.WindowSecurityState
 import com.saathi.app.protocol.ElementRole
 import com.saathi.app.protocol.Orientation
 import com.saathi.app.protocol.ScreenObservationMessage
@@ -59,6 +60,12 @@ class UniversalScreenExtractor(
         goalRev: Int = 0,
         guidanceRev: Int = 0,
         visualFallbackAllowed: Boolean = false,
+        windowId: Int = 0,
+        windowSecurityState: WindowSecurityState = if (isSecureWindow) {
+            WindowSecurityState.KNOWN_SECURE
+        } else {
+            WindowSecurityState.UNKNOWN
+        },
     ): UniversalExtractionResult {
         val safeWidth = viewportWidth.coerceAtLeast(1)
         val safeHeight = viewportHeight.coerceAtLeast(1)
@@ -88,6 +95,7 @@ class UniversalScreenExtractor(
             root = root,
             isSecureWindow = isSecureWindow,
             activityName = activityName,
+            windowSecurityState = windowSecurityState,
         )
         if (verdict.isBlocked) {
             val blockedObs = ScreenObservationMessage(
@@ -153,7 +161,7 @@ class UniversalScreenExtractor(
                 observation = emptyObs,
                 localBoundsMap = emptyMap(),
                 privacyVerdict = PrivacyVerdict.SAFE,
-                semanticHash = computeSemanticHash(emptyObs),
+                semanticHash = computeSemanticHash(emptyObs, windowId = windowId),
                 redactedNodeCount = 0,
                 isIgnoredSystemOverlay = false,
             )
@@ -305,20 +313,26 @@ class UniversalScreenExtractor(
             observation = observation,
             localBoundsMap = localBoundsMap,
             privacyVerdict = PrivacyVerdict.SAFE,
-            semanticHash = computeSemanticHash(observation),
+            semanticHash = computeSemanticHash(observation, windowId = windowId),
             redactedNodeCount = redactedCount,
             isIgnoredSystemOverlay = false,
         )
     }
 
     /**
-     * Computes a stable SHA-256 semantic hash over app package, title, and element semantics,
-     * ignoring volatile clock/battery/timer text and minor pixel layout jitter.
+     * Computes a stable SHA-256 semantic hash over app package, activity, window identity,
+     * title, and element semantics, ignoring volatile clock/battery/timer text and minor
+     * pixel layout jitter.
      */
-    fun computeSemanticHash(observation: ScreenObservationMessage): String {
+    fun computeSemanticHash(
+        observation: ScreenObservationMessage,
+        windowId: Int = 0,
+    ): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val sb = StringBuilder()
         sb.append(observation.appPackage).append('|')
+        sb.append(observation.activityName.orEmpty()).append('|')
+        sb.append(windowId).append('|')
         sb.append(observation.orientation.name).append('|')
         sb.append(observation.sensitiveDetected).append('|')
         observation.screenTitle?.takeUnless { isVolatileText(it) }?.let { sb.append(it) }
@@ -336,6 +350,25 @@ class UniversalScreenExtractor(
                 .append(el.checked).append(':')
                 .append(el.enabled).append(':')
                 .append(el.selected).append(';')
+        }
+        return digest.digest(sb.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Computes a deterministic SHA-256 hash over local element bounds to detect
+     * geometry-only relayouts separately from semantic screen changes.
+     */
+    fun computeLayoutHash(localBoundsMap: Map<String, LocalBounds>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val sb = StringBuilder()
+        for (id in localBoundsMap.keys.sorted()) {
+            val b = localBoundsMap.getValue(id)
+            sb.append(id).append(':')
+                .append(b.left).append(',')
+                .append(b.top).append(',')
+                .append(b.right).append(',')
+                .append(b.bottom).append(';')
         }
         return digest.digest(sb.toString().toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }

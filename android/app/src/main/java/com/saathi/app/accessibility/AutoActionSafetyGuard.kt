@@ -5,10 +5,71 @@ import com.saathi.app.protocol.ActionKind
 import com.saathi.app.protocol.ExecutionMode
 import com.saathi.app.protocol.PerformActionMessage
 import java.util.Locale
+import kotlin.math.abs
 
 sealed class ActionValidation {
     data class Allowed(val bounds: LocalBounds?, val label: String) : ActionValidation()
     data class Blocked(val reason: String) : ActionValidation()
+}
+
+sealed class EditableMatchResult<out T> {
+    data class Unique<T>(val item: T) : EditableMatchResult<T>()
+    data object NotFound : EditableMatchResult<Nothing>()
+    data object Ambiguous : EditableMatchResult<Nothing>()
+}
+
+/**
+ * Pure JVM-testable strict matcher for `TYPE_TEXT` editable targets.
+ *
+ * Never falls back to a focused or first editable node. Requires exactly one
+ * visible, enabled, non-password editable node matching the committed target bounds.
+ */
+object EditableTargetMatcher {
+    const val DEFAULT_MAX_BOUNDS_DISTANCE = 160
+
+    data class Candidate<T>(
+        val item: T,
+        val bounds: LocalBounds,
+        val visible: Boolean,
+        val enabled: Boolean,
+        val editable: Boolean,
+        val password: Boolean,
+    )
+
+    fun <T> findUnique(
+        candidates: List<Candidate<T>>,
+        target: LocalBounds,
+        maxDistance: Int = DEFAULT_MAX_BOUNDS_DISTANCE,
+    ): EditableMatchResult<T> {
+        if (!target.isNonEmpty) return EditableMatchResult.NotFound
+        val tcx = (target.left + target.right) / 2
+        val tcy = (target.top + target.bottom) / 2
+
+        val matching = mutableListOf<Pair<T, Int>>()
+        for (c in candidates) {
+            if (!c.visible || !c.enabled || !c.editable || c.password || !c.bounds.isNonEmpty) {
+                continue
+            }
+            val dist = abs(c.bounds.left - target.left) +
+                abs(c.bounds.top - target.top) +
+                abs(c.bounds.right - target.right) +
+                abs(c.bounds.bottom - target.bottom)
+            val containsCenter = c.bounds.left <= tcx &&
+                tcx <= c.bounds.right &&
+                c.bounds.top <= tcy &&
+                tcy <= c.bounds.bottom
+            if (dist <= maxDistance || containsCenter) {
+                val score = if (containsCenter) dist else dist + 1000
+                matching.add(c.item to score)
+            }
+        }
+
+        return when (matching.size) {
+            0 -> EditableMatchResult.NotFound
+            1 -> EditableMatchResult.Unique(matching[0].first)
+            else -> EditableMatchResult.Ambiguous
+        }
+    }
 }
 
 /**
@@ -195,6 +256,11 @@ object AutoActionSafetyGuard {
             return ActionValidation.Blocked("stale_goal_rev")
         }
 
+        // Exact screen revision gate for ALL action kinds when a committed screen exists.
+        if (currentScreenRev > 0 && actionMsg.screenVersion != currentScreenRev) {
+            return ActionValidation.Blocked("stale_screen_rev")
+        }
+
         return when (actionMsg.action) {
             ActionKind.OPEN_APP -> {
                 val appName = actionMsg.appName?.trim().orEmpty()
@@ -226,11 +292,10 @@ object AutoActionSafetyGuard {
                 if (universalSnapshot == null) {
                     return ActionValidation.Blocked("no_observation")
                 }
-                if (actionMsg.screenVersion != currentScreenRev) {
-                    val drift = currentScreenRev - actionMsg.screenVersion
-                    if (drift !in 0..2) {
-                        return ActionValidation.Blocked("stale_screen_rev")
-                    }
+                if (actionMsg.screenVersion != currentScreenRev ||
+                    universalSnapshot.observation.screenVersion != currentScreenRev
+                ) {
+                    return ActionValidation.Blocked("stale_screen_rev")
                 }
                 if (actionMsg.action == ActionKind.TYPE_TEXT) {
                     val text = actionMsg.text?.trim().orEmpty()

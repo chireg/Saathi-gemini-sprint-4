@@ -1407,11 +1407,9 @@ async def test_request_v2_action_rebinds_tap_across_screen_version_tick_from_rec
         cue_label="Directions",
         source_obs=None,
     )
-    assert outcome.executed is True
-    action_msgs = [m for m in sent if m.get("type") == "perform_action"]
-    assert len(action_msgs) == 1
-    assert action_msgs[0]["screenVersion"] == 11
-    assert action_msgs[0]["targetElementId"] == "el_dir_new"
+    assert outcome.executed is False
+    assert outcome.reason == "stale_screen_version"
+    assert [m for m in sent if m.get("type") == "perform_action"] == []
     await ctrl.close()
 
 

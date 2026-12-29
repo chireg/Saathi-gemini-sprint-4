@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+import hmac
 import logging
 from pathlib import Path
 import time
@@ -48,6 +49,21 @@ class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     token: str | None = Field(default=None, max_length=1024)
+
+
+_WS_BEARER_SUBPROTOCOL_PREFIX = "saathi.bearer."
+
+
+def _extract_ws_subprotocol_bearer(ws: WebSocket) -> tuple[str | None, str | None]:
+    """Extract bearer token and matched subprotocol entry without logging credentials."""
+    for header_val in ws.headers.getlist("sec-websocket-protocol"):
+        for raw_entry in header_val.split(","):
+            entry = raw_entry.strip()
+            if entry.startswith(_WS_BEARER_SUBPROTOCOL_PREFIX):
+                token = entry[len(_WS_BEARER_SUBPROTOCOL_PREFIX) :].strip()
+                if token:
+                    return token, entry
+    return None, None
 
 
 def _build_voice_catalog(default_voice_id: str) -> list[dict[str, object]]:
@@ -304,13 +320,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(snap)
 
     @app.post("/api/auth/token")
-    async def api_auth_token(req: TokenRequest) -> JSONResponse:
+    async def api_auth_token(
+        req: TokenRequest,
+        x_saathi_issuer_key: str | None = Header(
+            default=None, alias="X-Saathi-Issuer-Key"
+        ),
+    ) -> JSONResponse:
+        if cfg.auth_required or cfg.saathi_env != "local":
+            expected_key = cfg.raw_token_issuer_key()
+            provided_key = (
+                x_saathi_issuer_key.strip() if x_saathi_issuer_key else ""
+            )
+            if (
+                not expected_key
+                or not provided_key
+                or not hmac.compare_digest(
+                    provided_key.encode("utf-8"),
+                    expected_key.encode("utf-8"),
+                )
+            ):
+                metrics.record_error("AUTH_INVALID")
+                return JSONResponse(
+                    {
+                        "error": "AUTH_INVALID",
+                        "message": "Issuer authentication required.",
+                    },
+                    status_code=401,
+                )
+        if cfg.auth_required and req.scope != "session":
+            metrics.record_error("AUTH_INVALID")
+            return JSONResponse(
+                {
+                    "error": "AUTH_INVALID",
+                    "message": "Token scope must be 'session'.",
+                },
+                status_code=403,
+            )
+        effective_scope = "session" if cfg.auth_required else req.scope
         try:
             token_str, claims = issue_token(
                 req.userId,
                 cfg.raw_auth_secret(),
                 ttl_seconds=cfg.auth_token_ttl_seconds,
-                scope=req.scope,
+                scope=effective_scope,
             )
         except AuthError as exc:
             metrics.record_error(exc.code)
@@ -382,11 +434,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             return
 
-        # Auth check when AUTH_REQUIRED=true (accepts Authorization header or ?token=)
+        # Auth check: prefer Authorization header, then Sec-WebSocket-Protocol
+        # (saathi.bearer.<token>), with ?token= only as explicit fallback.
         verified_user_id: str | None = None
-        token = extract_bearer_token(ws.headers.get("authorization")) or (
-            ws.query_params.get("token")
-        )
+        header_token = extract_bearer_token(ws.headers.get("authorization"))
+        subproto_token, matched_subprotocol = _extract_ws_subprotocol_bearer(ws)
+        query_token = ws.query_params.get("token")
+        accepted_subprotocol: str | None = None
+        if header_token:
+            token = header_token
+        elif subproto_token:
+            token = subproto_token
+            accepted_subprotocol = matched_subprotocol
+        else:
+            token = query_token
+
         if cfg.auth_required:
             if not token:
                 metrics.record_error("AUTH_INVALID")
@@ -412,7 +474,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except AuthError:
                 verified_user_id = None
 
-        if verified_user_id is None:
+        if not cfg.auth_required and verified_user_id is None:
             raw_uid = ws.query_params.get("userId")
             if raw_uid:
                 try:
@@ -491,7 +553,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     return
                 user_acquired = True
 
-            await ws.accept()
+            if accepted_subprotocol is not None:
+                await ws.accept(subprotocol=accepted_subprotocol)
+            else:
+                await ws.accept()
             async with registry_lock:
                 active_registry[controller.session_id] = (controller, ws)
             metrics.session_started()

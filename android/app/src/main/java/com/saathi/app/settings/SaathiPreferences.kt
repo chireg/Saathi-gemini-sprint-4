@@ -14,7 +14,8 @@ import java.security.SecureRandom
  * only inside protected caregiver setup.
  *
  * Security invariants:
- * - Never stores passwords, OTPs, auth tokens, transcripts, or screen content.
+ * - Never stores passwords, OTPs, transcripts, or screen content.
+ * - Optional short-lived session auth token is stored locally only (never logged).
  * - Caregiver PIN (when enabled) is stored only as a salted SHA-256 hash.
  */
 class SaathiPreferences(context: Context) {
@@ -117,6 +118,23 @@ class SaathiPreferences(context: Context) {
         }
 
     /**
+     * Optional local-only session auth token for authenticated gateways.
+     * Never logged; cleared on sign-out or auth expiry.
+     */
+    var sessionAuthToken: String?
+        get() = prefs.getString(KEY_SESSION_AUTH_TOKEN, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && '\r' !in it && '\n' !in it }
+        set(value) {
+            val cleaned = value?.trim()?.takeIf { it.isNotEmpty() && '\r' !in it && '\n' !in it }
+            if (cleaned == null) {
+                prefs.edit().remove(KEY_SESSION_AUTH_TOKEN).apply()
+            } else {
+                prefs.edit().putString(KEY_SESSION_AUTH_TOKEN, cleaned).apply()
+            }
+        }
+
+    /**
      * Advanced caregiver-only WebSocket URL. Never shown on regular user screens.
      */
     var serverWsUrl: String
@@ -190,6 +208,7 @@ class SaathiPreferences(context: Context) {
         private const val KEY_CAREGIVER_PIN_SALT = "caregiver_pin_salt"
         private const val KEY_CAREGIVER_PIN_HASH = "caregiver_pin_hash"
         private const val KEY_SERVER_WS_URL = "server_ws_url"
+        private const val KEY_SESSION_AUTH_TOKEN = "session_auth_token"
         private const val KEY_TRUSTED_PERSON_NAME = "trusted_person_name"
         private const val KEY_TRUSTED_PERSON_PHONE = "trusted_person_phone"
 

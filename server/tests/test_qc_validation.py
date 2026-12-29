@@ -499,25 +499,6 @@ async def test_minor_screen_version_drift_rebinds_or_rejects_on_nav() -> None:
             ],
         })
         ctrl.latest_v2_obs = obs_v6
-
-        async def _auto_ack() -> None:
-            await _wait_for(lambda: len(tx.of_type("highlight")) == 1)
-            hl = tx.of_type("highlight")[0]
-            assert hl["controlId"] == "el_bt_new"
-            assert hl["screenRev"] == 6
-            await ctrl.handle_raw_text(
-                json.dumps({
-                    "type": "highlight_result",
-                    "requestId": hl["requestId"],
-                    "controlId": hl["controlId"],
-                    "screenRev": hl["screenRev"],
-                    "goalRev": hl["goalRev"],
-                    "guidanceRev": hl["guidanceRev"],
-                    "rendered": True,
-                })
-            )
-
-        ack_task = asyncio.create_task(_auto_ack())
         outcome = await ctrl.request_v2_highlight(
             element_id="el_bt",
             screen_version=5,
@@ -525,8 +506,9 @@ async def test_minor_screen_version_drift_rebinds_or_rejects_on_nav() -> None:
             cue_label="Bluetooth",
             source_obs=obs_v5,
         )
-        await ack_task
-        assert outcome.rendered is True
+        assert outcome.rendered is False
+        assert outcome.reason == "stale_screen_version"
+        assert tx.of_type("highlight") == []
 
         # Different app / screen -> must reject as stale_screen_version.
         obs_other_app = ScreenObservationMessage.model_validate({

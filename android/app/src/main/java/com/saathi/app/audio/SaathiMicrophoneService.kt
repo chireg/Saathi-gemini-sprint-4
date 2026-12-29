@@ -58,6 +58,7 @@ import com.saathi.app.protocol.ExecutionModeMessage
 import com.saathi.app.protocol.GoalMessage
 import com.saathi.app.protocol.GoalSpec
 import com.saathi.app.protocol.HighlightMessage
+import com.saathi.app.protocol.HighlightResultMessage
 import com.saathi.app.protocol.HintMessage
 import com.saathi.app.protocol.InterruptMessage
 import com.saathi.app.protocol.InterruptReason
@@ -145,6 +146,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
     private var reconnectJob: Job? = null
     private var sleepSocketIdleJob: Job? = null
     private val sleptSocketClosed = AtomicBoolean(false)
+    private val authRefreshAttempted = AtomicBoolean(false)
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var activeLocale: String = "te-IN"
@@ -309,6 +311,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 reconnectAttempts.set(0)
                 pendingReconnectInspect.set(false)
                 reconnectJob?.cancel()
+                authRefreshAttempted.set(false)
                 sleepSocketIdleJob?.cancel()
                 sleepSocketIdleJob = null
                 sleptSocketClosed.set(false)
@@ -410,6 +413,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
     // ---- WebSocket Listener ----
 
     override fun onOpen() {
+        authRefreshAttempted.set(false)
         SaathiSessionState.transitionPhase(SessionPhase.CONNECTED, reason = "ws_open")
         val confirmedGoal = SaathiSessionState.latestGoal.value
             ?.takeIf { it.confirmed }
@@ -518,6 +522,16 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             is AgentGuidanceMessage -> {
                 if (message.playbackGen < playbackGen.get()) return
                 if (SaathiSessionState.privacyRestricted.value) return
+                val repo = SaathiSessionState.screenRepository
+                if (repo.latestSnapshot.value != null &&
+                    !repo.validateResponse(
+                        sessionGeneration = repo.sessionGeneration,
+                        screenRevision = message.screenVersion,
+                        requestId = message.guidanceRev.toLong(),
+                    )
+                ) {
+                    return
+                }
                 SaathiSessionState.guidanceRev.set(message.guidanceRev)
                 SaathiSessionState.setLatestGuidance(message)
                 if (currentMode != AgentMode.GEMINI_LIVE && message.spokenInstruction.isNotBlank()) {
@@ -554,6 +568,27 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             }
             is HighlightMessage -> {
                 if (!SaathiSessionState.privacyRestricted.value) {
+                    val repo = SaathiSessionState.screenRepository
+                    if (repo.latestSnapshot.value != null &&
+                        !repo.validateResponse(
+                            sessionGeneration = repo.sessionGeneration,
+                            screenRevision = message.screenRev,
+                            requestId = message.guidanceRev.toLong(),
+                        )
+                    ) {
+                        SaathiSessionState.send(
+                            HighlightResultMessage(
+                                requestId = message.requestId,
+                                controlId = message.controlId,
+                                screenRev = message.screenRev,
+                                goalRev = message.goalRev,
+                                guidanceRev = message.guidanceRev,
+                                rendered = false,
+                                reason = "stale_screen_rev",
+                            )
+                        )
+                        return
+                    }
                     SaathiSessionState.highlightRenderer?.invoke(message)
                 }
             }
@@ -572,6 +607,28 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                         )
                     )
                 } else {
+                    val repo = SaathiSessionState.screenRepository
+                    if (repo.latestSnapshot.value != null &&
+                        !repo.validateResponse(
+                            sessionGeneration = repo.sessionGeneration,
+                            screenRevision = message.screenVersion,
+                            requestId = message.guidanceRev.toLong(),
+                        )
+                    ) {
+                        SaathiSessionState.send(
+                            ActionResultMessage(
+                                requestId = message.requestId,
+                                action = message.action,
+                                targetElementId = message.targetElementId,
+                                screenVersion = message.screenVersion,
+                                goalRev = message.goalRev,
+                                guidanceRev = message.guidanceRev,
+                                executed = false,
+                                reason = "stale_screen_rev",
+                            )
+                        )
+                        return
+                    }
                     val executor = SaathiSessionState.actionExecutor
                     if (executor != null) {
                         executor.invoke(message)
@@ -662,6 +719,10 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             // Intentional idle close during Smart Sleep: keep session warm for 1-tap Resume.
             return
         }
+        if (SaathiWsClient.isAuthExpiredReason(reason)) {
+            handleAuthExpiredClose()
+            return
+        }
         handleUnexpectedDisconnect()
         interruptPlayback(playbackGen.incrementAndGet())
         SaathiSessionState.highlightClearer?.invoke("ws_closed")
@@ -670,6 +731,45 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
         } else {
             SaathiSessionState.setStatus(SessionStatus.DISCONNECTED)
         }
+    }
+
+    private fun handleAuthExpiredClose() {
+        interruptPlayback(playbackGen.incrementAndGet())
+        SaathiSessionState.highlightClearer?.invoke("auth_expired")
+        SaathiSessionState.cancelPendingActionsHandler?.invoke("auth_expired")
+        stopPcmMicCapture()
+        stopSpeechRecognizer()
+        val token = activeAuthToken
+        if (!token.isNullOrBlank() &&
+            activeWsUrl.isNotBlank() &&
+            authRefreshAttempted.compareAndSet(false, true)
+        ) {
+            scope.launch(Dispatchers.IO) {
+                val refreshed = wsClient.refreshAuthToken(activeWsUrl, token)
+                if (refreshed != null &&
+                    SaathiSessionState.sessionActive.value &&
+                    !userStopped.get()
+                ) {
+                    activeAuthToken = refreshed
+                    UiPreferences.saveSessionAuthToken(this@SaathiMicrophoneService, refreshed)
+                    wsClient.connect(activeWsUrl, authToken = refreshed)
+                } else {
+                    emitAuthExpiredError()
+                }
+            }
+            return
+        }
+        emitAuthExpiredError()
+    }
+
+    private fun emitAuthExpiredError() {
+        activeAuthToken = null
+        UiPreferences.saveSessionAuthToken(this, null)
+        SaathiSessionState.setReconnectingAttempt(0)
+        SaathiSessionState.setTypedError(SaathiErrorCatalog.fromCode("AUTH_EXPIRED"))
+        SaathiSessionState.transitionPhase(SessionPhase.FAILED, reason = "auth_expired")
+        SaathiSessionState.setStatus(SessionStatus.DISCONNECTED)
+        updateNotification(isPaused = true)
     }
 
     override fun onFailure(message: String) {

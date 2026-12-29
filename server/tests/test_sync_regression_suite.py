@@ -468,10 +468,13 @@ async def test_voice_intervention_show_me_instead_and_human_help() -> None:
 
 @pytest.mark.asyncio
 async def test_stop_invalidates_generation_and_diagnostics_verified_counter() -> None:
-    """Stop bumps generation; screen advancement marks dispatched actions verified."""
+    """Stop bumps generation; postcondition-verified acknowledged action increments counter."""
+    from app.session import _semantic_screen_signature
+
     sent: list[dict[str, object]] = []
     ctrl = _make_controller(sent)
     gen_initial = ctrl._session_generation
+    obs_1 = _obs(screen_version=1)
     ctrl._record_action_ledger(
         request_id="act_test_1",
         action="tap",
@@ -479,9 +482,25 @@ async def test_stop_invalidates_generation_and_diagnostics_verified_counter() ->
         screen_version=1,
         goal_rev=ctrl.domain.goal_rev,
         guidance_rev=1,
-        status="dispatched",
+        status="acknowledged",
+        source_app=obs_1.appPackage,
+        source_semantic_sig=_semantic_screen_signature(obs_1),
     )
-    await ctrl._handle_screen_observation(_obs(screen_version=2))
+    await ctrl._handle_screen_observation(
+        _obs(
+            screen_version=2,
+            elements=[
+                UiElement(
+                    id="el_2",
+                    text="Done",
+                    role="button",
+                    clickable=True,
+                    visible=True,
+                    enabled=True,
+                )
+            ],
+        )
+    )
     assert int(ctrl.get_diagnostics_snapshot()["actionsVerified"]) == 1
 
     await ctrl._handle_stop(StopMessage(reason="user_stop"))

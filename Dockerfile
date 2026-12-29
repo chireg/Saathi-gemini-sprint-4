@@ -13,11 +13,14 @@ RUN npm run build
 # --- Stage 2: Python runtime + FastAPI server ---
 FROM python:3.12-slim AS runtime
 
+# Local defaults only — MUST be overridden in staging/production
+# (set SAATHI_ENV=production, AUTH_REQUIRED=true, AUTH_SECRET, SAATHI_TOKEN_ISSUER_KEY,
+# and SAATHI_AGENT_MODE=gemini_live; keep ALLOW_AUTO_MODE=false until release gates pass).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8080 \
     SAATHI_ENV=local \
-    ALLOW_AUTO_MODE=true \
+    ALLOW_AUTO_MODE=false \
     ALLOW_FIXTURE_MODE=false \
     SAATHI_AGENT_MODE=deterministic \
     PATH="/app/server/.venv/bin:$PATH"

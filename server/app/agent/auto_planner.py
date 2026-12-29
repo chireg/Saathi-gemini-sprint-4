@@ -68,7 +68,7 @@ class AutoPlanStep(BaseModel):
     target_element_id: str | None = None
     text: str | None = None
     app_name: str | None = None
-    submit: bool = True
+    submit: bool = False
     slider_percent: int | None = None
     cue_label: str = "Working…"
     spoken_narration: str = ""
@@ -166,7 +166,12 @@ def _coerce_plan_step(data: dict[str, Any]) -> AutoPlanStep:
             slider_pct = None
 
     raw_submit = data.get("submit")
-    submit = True if raw_submit is None else bool(raw_submit)
+    if isinstance(raw_submit, bool):
+        submit = raw_submit
+    elif isinstance(raw_submit, str):
+        submit = raw_submit.strip().lower() in ("true", "1", "yes")
+    else:
+        submit = False
 
     return AutoPlanStep(
         subgoals_done=_clean_list(data.get("subgoals_done"), 10, 120),
@@ -196,7 +201,7 @@ OUTPUT ONLY valid JSON with these exact keys (no markdown fences, no commentary)
   "target_element_id": "exact element id from els or null",
   "text": "text to type for type_text or null",
   "app_name": "short launcher name for open_app (e.g. Maps, Settings, Play Store) or null",
-  "submit": true,
+  "submit": false,
   "slider_percent": null,
   "cue_label": "short label (2-4 words)",
   "spoken_narration": "1 short calm sentence in the user's locale",

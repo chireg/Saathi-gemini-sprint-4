@@ -97,11 +97,25 @@ class PendingHighlight:
     future: asyncio.Future[HighlightOutcome]
 
 
-ActionStatus = Literal["requested", "dispatched", "verified", "failed", "unknown"]
+ActionStatus = Literal[
+    "requested",
+    "dispatched",
+    "acknowledged",
+    "verified",
+    "failed",
+    "unknown",
+]
 
 _ACTION_LEDGER_MAX_ENTRIES: int = 100
 _UNKNOWN_OUTCOME_REASONS: frozenset[str] = frozenset(
-    {"connection_lost", "action_timeout", "session_closed", "screen_locked"}
+    {
+        "connection_lost",
+        "action_timeout",
+        "session_closed",
+        "screen_locked",
+        "superseded_unacknowledged",
+        "postcondition_not_met",
+    }
 )
 
 
@@ -123,6 +137,9 @@ class ActionLedgerEntry:
     reason: str | None
     created_at: float
     updated_at: float
+    source_app: str | None = None
+    expected_app_name: str | None = None
+    source_semantic_sig: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -313,11 +330,15 @@ class SessionController:
         self.privacy_active: bool = False
         self.privacy_reason: str | None = None
         self._v2_active: bool = False
+        self._protocol_owner: Literal["none", "v1_clock", "v2_universal"] = "none"
         self._transport_closed: bool = False
         self.mic_available: bool = True
         self.voice_id: str = settings.default_voice_id
         self.speech_rate: float = 1.0
         self.latest_v2_obs: ScreenObservationMessage | None = None
+        self._highest_accepted_screen_version: int = 0
+        self._pending_latest_obs: ScreenObservationMessage | None = None
+        self._obs_event: asyncio.Event = asyncio.Event()
         self._recent_v2_obs: dict[int, ScreenObservationMessage] = {}
         self.latest_intent: TaskIntentMessage | None = None
         self._v2_guidance_rev: int = 0
@@ -361,6 +382,19 @@ class SessionController:
         self._diag_actions_dispatched: int = 0
         self._diag_actions_verified: int = 0
         self._diag_recovery_attempts: int = 0
+        self._diag_window_id: int | None = None
+        self._diag_event_time_ms: int | None = None
+        self._diag_scheduled_at_ms: int | None = None
+        self._diag_captured_at_ms: int | None = None
+        self._diag_observed_rev: int | None = None
+        self._diag_published_rev: int | None = None
+        self._diag_dedupe_decision: str = "none"
+        self._diag_socket_gen: int = 0
+        self._diag_send_ok: bool = True
+        self._diag_queued_ver: int | None = None
+        self._diag_processed_ver: int | None = None
+        self._diag_model_request_id: int = 0
+        self._diag_acceptance_reason: str = "none"
         self._outbound_lock = asyncio.Lock()
         self._inbound_queue: asyncio.Queue[ClientMessage] = asyncio.Queue(
             maxsize=settings.queue_maxsize
@@ -392,7 +426,9 @@ class SessionController:
                 return
             try:
                 await self._send_json(payload)
+                self._diag_send_ok = True
             except Exception as exc:
+                self._diag_send_ok = False
                 if self._is_disconnect_error(exc):
                     self._transport_closed = True
                     self.stopped = True
@@ -413,6 +449,7 @@ class SessionController:
 
     def _next_planner_request_seq(self) -> int:
         self._planner_request_seq += 1
+        self._diag_model_request_id = self._planner_request_seq
         return self._planner_request_seq
 
     def _validate_and_accept_response(
@@ -423,22 +460,30 @@ class SessionController:
         obs_version: int,
         goal_rev: int,
     ) -> bool:
-        if (
-            self.stopped
-            or self.privacy_active
-            or session_gen != self._session_generation
-            or goal_rev != self.domain.goal_rev
-            or req_seq < self._latest_accepted_request_id
-            or (
-                self.latest_v2_obs is not None
-                and self.latest_v2_obs.screenVersion != obs_version
-            )
+        reject_reason: str | None = None
+        if self.stopped:
+            reject_reason = "stopped"
+        elif self.privacy_active:
+            reject_reason = "privacy_active"
+        elif session_gen != self._session_generation:
+            reject_reason = "stale_session_gen"
+        elif goal_rev != self.domain.goal_rev:
+            reject_reason = "stale_goal_rev"
+        elif req_seq < self._latest_accepted_request_id:
+            reject_reason = "out_of_order_req"
+        elif (
+            self.latest_v2_obs is not None
+            and self.latest_v2_obs.screenVersion != obs_version
         ):
+            reject_reason = "stale_screen_version"
+        if reject_reason is not None:
             self._diag_responses_rejected_stale += 1
+            self._diag_acceptance_reason = reject_reason
             return False
         if req_seq > self._latest_accepted_request_id:
             self._latest_accepted_request_id = req_seq
         self._diag_responses_accepted += 1
+        self._diag_acceptance_reason = "accepted"
         return True
 
     @staticmethod
@@ -454,6 +499,20 @@ class SessionController:
     def get_diagnostics_snapshot(self) -> dict[str, object]:
         return {
             "sessionGeneration": self._session_generation,
+            "windowId": self._diag_window_id,
+            "eventTimeMs": self._diag_event_time_ms,
+            "scheduledAtMs": self._diag_scheduled_at_ms,
+            "capturedAtMs": self._diag_captured_at_ms,
+            "observedRev": self._diag_observed_rev,
+            "publishedRev": self._diag_published_rev,
+            "dedupeDecision": self._diag_dedupe_decision,
+            "socketGen": self._diag_socket_gen,
+            "sendOk": self._diag_send_ok,
+            "queuedVer": self._diag_queued_ver,
+            "processedVer": self._diag_processed_ver,
+            "modelRequestId": self._diag_model_request_id,
+            "acceptanceReason": self._diag_acceptance_reason,
+            "protocolOwner": self._protocol_owner,
             "lastScreenVersion": (
                 self.latest_v2_obs.screenVersion
                 if self.latest_v2_obs is not None
@@ -479,6 +538,9 @@ class SessionController:
         guidance_rev: int,
         status: ActionStatus,
         reason: str | None = None,
+        source_app: str | None = None,
+        expected_app_name: str | None = None,
+        source_semantic_sig: tuple | None = None,
     ) -> ActionLedgerEntry:
         now = time.time()
         entry = ActionLedgerEntry(
@@ -492,6 +554,9 @@ class SessionController:
             reason=reason,
             created_at=now,
             updated_at=now,
+            source_app=source_app,
+            expected_app_name=expected_app_name,
+            source_semantic_sig=source_semantic_sig,
         )
         self.action_ledger[request_id] = entry
         while len(self.action_ledger) > _ACTION_LEDGER_MAX_ENTRIES:
@@ -523,6 +588,8 @@ class SessionController:
                 "guidanceRev": entry.guidance_rev,
                 "status": entry.status,
                 "reason": entry.reason,
+                "sourceApp": entry.source_app,
+                "expectedAppName": entry.expected_app_name,
                 "createdAt": entry.created_at,
                 "updatedAt": entry.updated_at,
             }
@@ -643,6 +710,8 @@ class SessionController:
             self._cancel_pending_actions(reason)
 
     def _clear_inbound_and_audio_queues(self) -> None:
+        self._pending_latest_obs = None
+        self._obs_event.clear()
         while not self._inbound_queue.empty():
             try:
                 self._inbound_queue.get_nowait()
@@ -950,55 +1019,82 @@ class SessionController:
         return outcome
 
     @staticmethod
-    def _rebind_v2_target(
-        obs: ScreenObservationMessage,
-        source_obs: ScreenObservationMessage | None,
-        element_id: str,
-        screen_version: int,
-    ) -> tuple[bool, str, int]:
-        if obs.screenVersion == screen_version:
-            return True, element_id, screen_version
-        if (
-            source_obs is not None
-            and 0 < (obs.screenVersion - screen_version) <= 3
-            and obs.appPackage == source_obs.appPackage
-        ):
-            orig_el = next(
-                (el for el in source_obs.elements if el.id == element_id),
-                None,
+    def _is_ambiguous_target(
+        obs: ScreenObservationMessage, target_el: Any
+    ) -> bool:
+        """Return True if >1 visible enabled element shares the exact label + role."""
+        target_label = (
+            (target_el.text or target_el.contentDescription or "")
+            .strip()
+            .lower()
+        )
+        if not target_label:
+            return False
+        matches = 0
+        for el in obs.elements:
+            if not el.visible or not el.enabled:
+                continue
+            el_label = (
+                (el.text or el.contentDescription or "").strip().lower()
             )
-            if orig_el is not None:
-                orig_label = (
-                    (orig_el.text or orig_el.contentDescription or "")
-                    .strip()
-                    .lower()
-                )
-                for el in obs.elements:
-                    if not el.visible or not el.enabled:
-                        continue
-                    el_label = (
-                        (el.text or el.contentDescription or "")
-                        .strip()
-                        .lower()
-                    )
-                    if (
-                        el.id == element_id
-                        and el.role == orig_el.role
-                        and el_label == orig_label
-                    ):
-                        return True, el.id, obs.screenVersion
-                if orig_label:
-                    for el in obs.elements:
-                        if not el.visible or not el.enabled:
-                            continue
-                        el_label = (
-                            (el.text or el.contentDescription or "")
-                            .strip()
-                            .lower()
-                        )
-                        if el.role == orig_el.role and el_label == orig_label:
-                            return True, el.id, obs.screenVersion
-        return False, element_id, screen_version
+            if el.role == target_el.role and el_label == target_label:
+                matches += 1
+                if matches > 1:
+                    return True
+        return False
+
+    @staticmethod
+    def _verify_action_postcondition(
+        entry: ActionLedgerEntry, obs: ScreenObservationMessage
+    ) -> Literal["verified", "unknown", "pending"]:
+        """Evidence-based postcondition check for an acknowledged action."""
+        if obs.screenVersion <= entry.screen_version:
+            return "pending"
+        if entry.action == "open_app":
+            expected = (entry.expected_app_name or "").strip().lower()
+            if not expected:
+                return "unknown"
+            expected_norm = expected.replace(" ", "")
+            label = (obs.appLabel or "").strip().lower()
+            label_norm = label.replace(" ", "")
+            pkg_segments = [seg for seg in obs.appPackage.lower().split(".") if seg]
+            if (
+                expected in label
+                or expected_norm in label_norm
+                or any(seg == expected_norm or expected_norm in seg for seg in pkg_segments)
+            ):
+                return "verified"
+            return "unknown"
+        if entry.action in ("navigate_back", "go_home"):
+            if entry.source_app is not None and obs.appPackage != entry.source_app:
+                return "verified"
+            if (
+                entry.source_semantic_sig is not None
+                and _semantic_screen_signature(obs) != entry.source_semantic_sig
+            ):
+                return "verified"
+            return "pending"
+        # Targeted / scroll / swipe actions require same source_app with changed semantic signature.
+        if entry.source_app is None:
+            return "unknown"
+        if obs.appPackage != entry.source_app:
+            return "unknown"
+        if entry.source_semantic_sig is None:
+            return "unknown"
+        if _semantic_screen_signature(obs) != entry.source_semantic_sig:
+            return "verified"
+        return "pending"
+
+    async def _fail_closed_policy_error(self, exc: Exception) -> ActionOutcome:
+        logger.warning(
+            "session=%s policy_check_failed type=%s",
+            self.session_id,
+            type(exc).__name__,
+        )
+        self._diag_acceptance_reason = "policy_check_error"
+        await self.emit_typed_error("POLICY_CHECK_FAILED")
+        await self.handoff_auto_to_guide("policy_check_error")
+        return ActionOutcome(executed=False, reason="policy_check_error")
 
     async def request_v2_action(
         self,
@@ -1007,45 +1103,55 @@ class SessionController:
         target_element_id: str | None = None,
         text: str | None = None,
         app_name: str | None = None,
-        submit: bool = True,
+        submit: bool = False,
         slider_percent: int | None = None,
         screen_version: int = 0,
         guidance_rev: int = 0,
         cue_label: str = "Working…",
         source_obs: ScreenObservationMessage | None = None,
     ) -> ActionOutcome:
+        _ = source_obs
         if not self._settings.allow_auto_mode:
+            self._diag_acceptance_reason = "auto_mode_disabled_by_server"
             return ActionOutcome(executed=False, reason="auto_mode_disabled_by_server")
         if self.execution_mode != "auto":
+            self._diag_acceptance_reason = "auto_mode_disabled"
             return ActionOutcome(executed=False, reason="auto_mode_disabled")
         if self.paused or self.stopped or self.privacy_active:
+            self._diag_acceptance_reason = "session_inactive"
             return ActionOutcome(executed=False, reason="session_inactive")
         if self._auto_action_count >= self._max_auto_actions_per_task:
+            self._diag_acceptance_reason = "auto_step_limit_reached"
             return ActionOutcome(executed=False, reason="auto_step_limit_reached")
 
-        effective_screen_ver = screen_version
+        obs = self.latest_v2_obs
+        if obs is not None and screen_version != obs.screenVersion:
+            self._diag_acceptance_reason = "stale_screen_version"
+            return ActionOutcome(executed=False, reason="stale_screen_version")
+
+        effective_screen_ver = max(0, screen_version)
         effective_target_id = target_element_id
+        expected_app_name: str | None = None
 
         if action == "open_app":
             cleaned_app = (app_name or "").strip()
             if not cleaned_app:
+                self._diag_acceptance_reason = "missing_app_name"
                 return ActionOutcome(executed=False, reason="missing_app_name")
             lowered_app = cleaned_app.lower()
             if any(tok in lowered_app for tok in _BLOCKED_OPEN_APP_TOKENS):
+                self._diag_acceptance_reason = "privacy_blocked_app"
                 return ActionOutcome(executed=False, reason="privacy_blocked_app")
             try:
                 from app.agent.grounding import _SENSITIVE_APP_PACKAGE_RE
 
                 if _SENSITIVE_APP_PACKAGE_RE.search(lowered_app):
+                    self._diag_acceptance_reason = "privacy_blocked_app"
                     return ActionOutcome(executed=False, reason="privacy_blocked_app")
-            except Exception:
-                pass
+            except Exception as exc:
+                return await self._fail_closed_policy_error(exc)
             effective_target_id = None
-            effective_screen_ver = (
-                self.latest_v2_obs.screenVersion
-                if self.latest_v2_obs is not None
-                else max(0, screen_version)
-            )
+            expected_app_name = cleaned_app[:64]
         elif action in (
             "go_home",
             "navigate_back",
@@ -1055,52 +1161,31 @@ class SessionController:
             "swipe_right",
         ):
             effective_target_id = None
-            effective_screen_ver = (
-                self.latest_v2_obs.screenVersion
-                if self.latest_v2_obs is not None
-                else max(0, screen_version)
-            )
         elif action in ("tap", "type_text", "adjust_slider"):
-            obs = self.latest_v2_obs
             if obs is None:
+                self._diag_acceptance_reason = "no_observation"
                 return ActionOutcome(executed=False, reason="no_observation")
             if not effective_target_id:
+                self._diag_acceptance_reason = "missing_target_element"
                 return ActionOutcome(executed=False, reason="missing_target_element")
-            effective_source_obs = source_obs or self._recent_v2_obs.get(screen_version)
-            ok_rebind, effective_target_id, effective_screen_ver = (
-                self._rebind_v2_target(
-                    obs, effective_source_obs, effective_target_id, screen_version
-                )
-            )
-            if (
-                not ok_rebind
-                and effective_source_obs is None
-                and 0 < (obs.screenVersion - screen_version) <= 2
-            ):
-                same_el = next(
-                    (
-                        el
-                        for el in obs.elements
-                        if el.id == effective_target_id and el.visible and el.enabled
-                    ),
-                    None,
-                )
-                if same_el is not None:
-                    ok_rebind = True
-                    effective_screen_ver = obs.screenVersion
-            if not ok_rebind:
-                return ActionOutcome(executed=False, reason="stale_screen_version")
             target_el = next(
                 (el for el in obs.elements if el.id == effective_target_id), None
             )
             if target_el is None:
+                self._diag_acceptance_reason = "element_not_found"
                 return ActionOutcome(executed=False, reason="element_not_found")
             if not target_el.visible:
+                self._diag_acceptance_reason = "element_not_visible"
                 return ActionOutcome(executed=False, reason="element_not_visible")
             if not target_el.enabled:
+                self._diag_acceptance_reason = "element_disabled"
                 return ActionOutcome(executed=False, reason="element_disabled")
             if target_el.sensitiveRedacted:
+                self._diag_acceptance_reason = "privacy_blocked"
                 return ActionOutcome(executed=False, reason="privacy_blocked")
+            if self._is_ambiguous_target(obs, target_el):
+                self._diag_acceptance_reason = "ambiguous_target"
+                return ActionOutcome(executed=False, reason="ambiguous_target")
             try:
                 from app.agent.grounding import (
                     is_caution_element,
@@ -1115,19 +1200,24 @@ class SessionController:
                 if is_caution_element(target_el) or should_block_start_navigation(
                     target_el, active_intent_text
                 ):
+                    self._diag_acceptance_reason = "caution_confirmation_required"
                     return ActionOutcome(
                         executed=False, reason="caution_confirmation_required"
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                return await self._fail_closed_policy_error(exc)
             if action == "type_text" and not (text or "").strip():
+                self._diag_acceptance_reason = "missing_text"
                 return ActionOutcome(executed=False, reason="missing_text")
 
+        self._diag_acceptance_reason = "accepted"
         self._req_seq += 1
         req_id = f"act_{self.session_id[:6]}_{self._req_seq}"
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[ActionOutcome] = loop.create_future()
         goal_rev = self.domain.goal_rev
+        source_app = obs.appPackage if obs is not None else None
+        source_semantic_sig = _semantic_screen_signature(obs) if obs is not None else None
         self._pending_actions[req_id] = PendingAction(
             request_id=req_id,
             action=action,
@@ -1145,6 +1235,9 @@ class SessionController:
             goal_rev=goal_rev,
             guidance_rev=guidance_rev,
             status="requested",
+            source_app=source_app,
+            expected_app_name=expected_app_name,
+            source_semantic_sig=source_semantic_sig,
         )
 
         logger.info(
@@ -1244,6 +1337,12 @@ class SessionController:
                 "unknown" if msg.reason in _UNKNOWN_OUTCOME_REASONS else "failed"
             )
             self._update_action_ledger(msg.requestId, result_status, reason=msg.reason)
+        else:
+            entry = self.action_ledger.get(msg.requestId)
+            if entry is not None and entry.status == "dispatched":
+                entry.status = "acknowledged"
+                entry.reason = msg.reason
+                entry.updated_at = time.time()
         if not pending.future.done():
             pending.future.set_result(
                 ActionOutcome(executed=msg.executed, reason=msg.reason)
@@ -1362,64 +1461,18 @@ class SessionController:
         cue_label: str,
         source_obs: ScreenObservationMessage | None = None,
     ) -> HighlightOutcome:
+        _ = source_obs
         if self.paused or self.stopped or self.privacy_active:
+            self._diag_acceptance_reason = "session_inactive"
             return HighlightOutcome(rendered=False, reason="session_inactive")
 
         obs = self.latest_v2_obs
         if obs is None:
+            self._diag_acceptance_reason = "no_observation"
             return HighlightOutcome(rendered=False, reason="no_observation")
         if obs.screenVersion != screen_version:
-            rebound = False
-            effective_source_obs = source_obs or self._recent_v2_obs.get(screen_version)
-            if (
-                effective_source_obs is not None
-                and 0 < (obs.screenVersion - screen_version) <= 3
-                and obs.appPackage == effective_source_obs.appPackage
-            ):
-                orig_el = next(
-                    (el for el in effective_source_obs.elements if el.id == element_id),
-                    None,
-                )
-                if orig_el is not None:
-                    orig_label = (
-                        (orig_el.text or orig_el.contentDescription or "")
-                        .strip()
-                        .lower()
-                    )
-                    candidate = None
-                    for el in obs.elements:
-                        if not el.visible or not el.enabled:
-                            continue
-                        el_label = (
-                            (el.text or el.contentDescription or "")
-                            .strip()
-                            .lower()
-                        )
-                        if (
-                            el.id == element_id
-                            and el.role == orig_el.role
-                            and el_label == orig_label
-                        ):
-                            candidate = el
-                            break
-                    if candidate is None and orig_label:
-                        for el in obs.elements:
-                            if not el.visible or not el.enabled:
-                                continue
-                            el_label = (
-                                (el.text or el.contentDescription or "")
-                                .strip()
-                                .lower()
-                            )
-                            if el.role == orig_el.role and el_label == orig_label:
-                                candidate = el
-                                break
-                    if candidate is not None:
-                        element_id = candidate.id
-                        screen_version = obs.screenVersion
-                        rebound = True
-            if not rebound:
-                return HighlightOutcome(rendered=False, reason="stale_screen_version")
+            self._diag_acceptance_reason = "stale_screen_version"
+            return HighlightOutcome(rendered=False, reason="stale_screen_version")
 
         target_el = None
         for el in obs.elements:
@@ -1427,20 +1480,30 @@ class SessionController:
                 target_el = el
                 break
         if target_el is None:
+            self._diag_acceptance_reason = "element_not_found"
             return HighlightOutcome(rendered=False, reason="element_not_found")
         if not target_el.visible:
+            self._diag_acceptance_reason = "element_not_visible"
             return HighlightOutcome(rendered=False, reason="element_not_visible")
         if not target_el.enabled:
+            self._diag_acceptance_reason = "element_disabled"
             return HighlightOutcome(rendered=False, reason="element_disabled")
+        if self._is_ambiguous_target(obs, target_el):
+            self._diag_acceptance_reason = "ambiguous_target"
+            return HighlightOutcome(rendered=False, reason="ambiguous_target")
         try:
             from app.agent.grounding import is_caution_element
 
             if is_caution_element(target_el):
+                self._diag_acceptance_reason = "caution_confirmation_required"
                 return HighlightOutcome(
                     rendered=False, reason="caution_confirmation_required"
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            await self._fail_closed_policy_error(exc)
+            return HighlightOutcome(rendered=False, reason="policy_check_error")
+
+        self._diag_acceptance_reason = "accepted"
 
         self._req_seq += 1
         req_id = f"req_{self._req_seq}"
@@ -1539,6 +1602,7 @@ class SessionController:
             return {"accepted": False, "reason": "unsafe_intent"}
 
         self._v2_active = True
+        self._protocol_owner = "v2_universal"
         self._v2_step_count = 0
         self._auto_action_count = 0
         self._reset_auto_planner_state()
@@ -1910,25 +1974,64 @@ class SessionController:
 
         if isinstance(msg, ScreenObservationMessage) and msg.sensitiveDetected:
             self._v2_active = True
-            self.latest_v2_obs = msg
+            self._protocol_owner = "v2_universal"
+            self._diag_event_time_ms = msg.timestampMs
+            self._diag_captured_at_ms = msg.timestampMs
+            self._diag_scheduled_at_ms = int(time.time() * 1000)
+            self._diag_observed_rev = msg.screenVersion
+            if msg.screenVersion >= self._highest_accepted_screen_version:
+                self._highest_accepted_screen_version = msg.screenVersion
+                self.latest_v2_obs = msg
+                self._diag_published_rev = msg.screenVersion
             await self._enter_privacy_mode(
                 "sensitive_screen_detected", mic_muted=True
             )
             return
 
-        # Ensure background worker is running for serialized event processing.
+        if isinstance(msg, TaskIntentMessage):
+            self._v2_active = True
+            self._protocol_owner = "v2_universal"
+
+        # Separate monotonic observation slot from ordered control command queue.
+        if isinstance(msg, ScreenObservationMessage):
+            self._v2_active = True
+            self._protocol_owner = "v2_universal"
+            self._diag_event_time_ms = msg.timestampMs
+            self._diag_captured_at_ms = msg.timestampMs
+            self._diag_scheduled_at_ms = int(time.time() * 1000)
+            self._diag_observed_rev = msg.screenVersion
+            if msg.screenVersion < self._highest_accepted_screen_version:
+                self._diag_dedupe_decision = "rejected_stale"
+                self._diag_acceptance_reason = "stale_screen_version"
+                await self.emit_typed_error(
+                    "STALE_SCREEN",
+                    screen_version=msg.screenVersion,
+                    expected_screen_version=self._highest_accepted_screen_version,
+                )
+                return
+            if msg.screenVersion == self._highest_accepted_screen_version and (
+                self._pending_latest_obs is not None
+                or (
+                    self.latest_v2_obs is not None
+                    and self.latest_v2_obs.screenVersion == msg.screenVersion
+                )
+            ):
+                self._diag_dedupe_decision = "duplicate_version"
+            elif self._pending_latest_obs is not None:
+                self._diag_dedupe_decision = "coalesced_replaced"
+            else:
+                self._diag_dedupe_decision = "accepted_new"
+            self._highest_accepted_screen_version = msg.screenVersion
+            self._pending_latest_obs = msg
+            self._diag_published_rev = msg.screenVersion
+            self._diag_queued_ver = msg.screenVersion
+            self._diag_acceptance_reason = "queued"
+            self._obs_event.set()
+            self._ensure_workers()
+            return
+
+        # Ensure background worker is running for serialized control processing.
         self._ensure_workers()
-        if isinstance(msg, ScreenObservationMessage) and not self._inbound_queue.empty():
-            kept: list[ClientMessage] = []
-            while not self._inbound_queue.empty():
-                try:
-                    existing = self._inbound_queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    break
-                if not isinstance(existing, ScreenObservationMessage):
-                    kept.append(existing)
-            for item in kept:
-                self._inbound_queue.put_nowait(item)
         if self._inbound_queue.full():
             try:
                 self._inbound_queue.get_nowait()
@@ -1965,34 +2068,90 @@ class SessionController:
                 self._audio_loop(), name=f"saathi-aud-{self.session_id}"
             )
 
-    async def _message_loop(self) -> None:
-        while not self.stopped and not self._transport_closed:
-            msg = await self._inbound_queue.get()
-            try:
-                await self._dispatch_message(msg)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                if self._is_disconnect_error(exc):
+    async def _safe_dispatch_message(self, msg: ClientMessage) -> None:
+        try:
+            await self._dispatch_message(msg)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._is_disconnect_error(exc):
+                self._transport_closed = True
+                self.stopped = True
+                return
+            logger.exception(
+                "session=%s message_dispatch_error type=%s",
+                self.session_id,
+                msg.type,
+            )
+            if not self._transport_closed:
+                try:
+                    await self.emit_error(
+                        "internal_error",
+                        "Unexpected server error processing message.",
+                        recoverable=True,
+                    )
+                except Exception:
                     self._transport_closed = True
                     self.stopped = True
+
+    async def _message_loop(self) -> None:
+        while not self.stopped and not self._transport_closed:
+            # 1. Always drain ordered control messages first (FIFO).
+            drained_control = False
+            while (
+                not self._inbound_queue.empty()
+                and not self.stopped
+                and not self._transport_closed
+            ):
+                try:
+                    ctrl_msg = self._inbound_queue.get_nowait()
+                except asyncio.QueueEmpty:
                     break
-                logger.exception(
-                    "session=%s message_dispatch_error type=%s",
-                    self.session_id,
-                    msg.type,
+                drained_control = True
+                await self._safe_dispatch_message(ctrl_msg)
+            if self.stopped or self._transport_closed:
+                break
+
+            # 2. Process the newest pending observation after control messages.
+            if self._pending_latest_obs is not None:
+                obs = self._pending_latest_obs
+                self._pending_latest_obs = None
+                self._obs_event.clear()
+                if self.stopped or (self.paused and not self.privacy_active):
+                    continue
+                self._diag_processed_ver = obs.screenVersion
+                await self._safe_dispatch_message(obs)
+                continue
+
+            if drained_control:
+                continue
+
+            self._obs_event.clear()
+            get_task = asyncio.create_task(self._inbound_queue.get())
+            obs_task = asyncio.create_task(self._obs_event.wait())
+            try:
+                done, pending = await asyncio.wait(
+                    {get_task, obs_task},
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
-                if not self._transport_closed:
-                    try:
-                        await self.emit_error(
-                            "internal_error",
-                            "Unexpected server error processing message.",
-                            recoverable=True,
-                        )
-                    except Exception:
-                        self._transport_closed = True
-                        self.stopped = True
-                        break
+            except asyncio.CancelledError:
+                for task in (get_task, obs_task):
+                    if not task.done():
+                        task.cancel()
+                        try:
+                            await task
+                        except asyncio.CancelledError:
+                            pass
+                raise
+            for task in pending:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+            if get_task in done:
+                await self._safe_dispatch_message(get_task.result())
 
     async def _audio_loop(self) -> None:
         while not self.stopped:
@@ -2048,6 +2207,11 @@ class SessionController:
         self.started = True
         self.paused = False
         self.stopped = False
+        self._highest_accepted_screen_version = 0
+        self._pending_latest_obs = None
+        self._obs_event.clear()
+        self._diag_queued_ver = None
+        self._diag_processed_ver = None
         await self._ensure_connected_phase(emit_wire=False)
 
         if self._adapter.mode == "gemini_live":
@@ -2163,6 +2327,16 @@ class SessionController:
             await self._adapter.on_goal_updated(goal, new_rev)
 
     async def _handle_controls(self, msg: ControlsMessage) -> None:
+        # Single protocol owner: ignore legacy Clock controls once v2 owns the session.
+        if self._protocol_owner == "v2_universal" or self._v2_active:
+            logger.debug(
+                "session=%s ignored_legacy_controls_v2_owner s=%d",
+                self.session_id,
+                msg.screenRev,
+            )
+            return
+        self._protocol_owner = "v1_clock"
+
         # Reject stale screen revisions strictly older than latest observed.
         if (
             self.domain.observed_screen is not None
@@ -2292,6 +2466,8 @@ class SessionController:
 
     async def _handle_pause(self, msg: PauseMessage) -> None:
         self.paused = True
+        self._pending_latest_obs = None
+        self._obs_event.clear()
         self.bump_playback_gen()
         self._cancel_auto_planner_task()
         self._cancel_pending_highlights(msg.reason)
@@ -2325,6 +2501,10 @@ class SessionController:
 
     async def _handle_stop(self, msg: StopMessage) -> None:
         self.stopped = True
+        self._highest_accepted_screen_version = 0
+        self._pending_latest_obs = None
+        self._obs_event.clear()
+        self._protocol_owner = "none"
         self.bump_playback_gen()
         self._bump_session_generation(msg.reason)
         self._cancel_pending_highlights(msg.reason)
@@ -2425,6 +2605,7 @@ class SessionController:
 
     async def _handle_task_intent(self, msg: TaskIntentMessage) -> None:
         self._v2_active = True
+        self._protocol_owner = "v2_universal"
         await self._ensure_connected_phase(emit_wire=True)
         if self.privacy_active:
             await self.emit_typed_error("PRIVACY_BLOCKED")
@@ -2494,19 +2675,31 @@ class SessionController:
         self, msg: ScreenObservationMessage
     ) -> None:
         self._v2_active = True
+        self._protocol_owner = "v2_universal"
         await self._ensure_connected_phase(emit_wire=True)
 
-        if (
+        if self.stopped:
+            return
+
+        if msg.screenVersion < self._highest_accepted_screen_version or (
             self.latest_v2_obs is not None
             and msg.screenVersion < self.latest_v2_obs.screenVersion
         ):
+            expected_ver = max(
+                self._highest_accepted_screen_version,
+                self.latest_v2_obs.screenVersion if self.latest_v2_obs is not None else 0,
+            )
+            self._diag_dedupe_decision = "rejected_stale"
+            self._diag_acceptance_reason = "stale_screen_version"
             await self.emit_typed_error(
                 "STALE_SCREEN",
                 screen_version=msg.screenVersion,
-                expected_screen_version=self.latest_v2_obs.screenVersion,
+                expected_screen_version=expected_ver,
             )
             return
 
+        self._highest_accepted_screen_version = msg.screenVersion
+        self._diag_processed_ver = msg.screenVersion
         if msg.goalRev > self.domain.goal_rev:
             self.domain.goal_rev = msg.goalRev
 
@@ -2523,18 +2716,30 @@ class SessionController:
             return
 
         # Never auto-exit PRIVACY_RESTRICTED on a safe screen without user confirmation.
-        if self.privacy_active:
+        if self.privacy_active or self.paused:
             return
 
-        # Mark any dispatched actions from an earlier screen version as verified.
+        # Evidence-based ledger progression:
+        # - Unacknowledged "dispatched" entries MUST NEVER become "verified".
+        # - Only "acknowledged" entries passing step-specific postconditions verify.
+        now_ts = time.time()
         for entry in self.action_ledger.values():
-            if (
-                entry.status == "dispatched"
-                and entry.screen_version < msg.screenVersion
-            ):
-                entry.status = "verified"
-                entry.updated_at = time.time()
-                self._diag_actions_verified += 1
+            if entry.screen_version >= msg.screenVersion:
+                continue
+            if entry.status == "dispatched":
+                entry.status = "unknown"
+                entry.reason = "superseded_unacknowledged"
+                entry.updated_at = now_ts
+            elif entry.status == "acknowledged":
+                verdict = self._verify_action_postcondition(entry, msg)
+                if verdict == "verified":
+                    entry.status = "verified"
+                    entry.updated_at = now_ts
+                    self._diag_actions_verified += 1
+                elif verdict == "unknown":
+                    entry.status = "unknown"
+                    entry.reason = "postcondition_not_met"
+                    entry.updated_at = now_ts
 
         if prev_obs is not None and msg.screenVersion > prev_obs.screenVersion:
             self._cancel_pending_highlights("screen_change", cancel_actions=False)
@@ -3487,12 +3692,20 @@ class SessionController:
                 return msg, False
 
             target_label = (el.text or el.contentDescription or el.id)[:64]
-            from app.agent.grounding import (
-                is_caution_element,
-                should_block_start_navigation,
-            )
+            try:
+                from app.agent.grounding import (
+                    is_caution_element,
+                    should_block_start_navigation,
+                )
 
-            if is_caution_element(el) or should_block_start_navigation(el, intent_text):
+                is_blocked = is_caution_element(el) or should_block_start_navigation(
+                    el, intent_text
+                )
+            except Exception as exc:
+                await self._fail_closed_policy_error(exc)
+                return None, False
+
+            if is_blocked:
                 caution_spoken = narration or (
                     f"I paused before tapping {target_label} so you can review and tap it yourself."
                 )
@@ -3700,6 +3913,9 @@ class SessionController:
     async def close(self) -> None:
         self.stopped = True
         self._transport_closed = True
+        self._highest_accepted_screen_version = 0
+        self._pending_latest_obs = None
+        self._obs_event.clear()
         self._cancel_deferred_v2_obs()
         self._cancel_auto_planner_task()
         self._cancel_pending_highlights("session_closed")

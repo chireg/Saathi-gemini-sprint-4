@@ -43,6 +43,7 @@ import {
 } from "./languages";
 import {
   WEB_SIM_APP_ID,
+  buildWebSocketProtocols,
   buildWebSocketUrl,
   parseServerMessageV2,
   serializeClientMessageV2,
@@ -56,6 +57,12 @@ import {
   type SessionStatus,
 } from "./protocol";
 import {
+  DEFAULT_RECONNECT_DELAYS_MS,
+  WsLifecycleController,
+  type ReconnectingState,
+  type WebSocketLike,
+} from "./wsLifecycle";
+import {
   buildScreenObservation,
   createInitialMultiAppState,
   multiAppReducer,
@@ -63,7 +70,7 @@ import {
 } from "./simulator/multiAppSimulator";
 
 const CONTROLS_DEBOUNCE_MS = 120;
-const RECONNECT_DELAYS_MS = [1000, 2000, 4000] as const;
+const RECONNECT_DELAYS_MS = DEFAULT_RECONNECT_DELAYS_MS;
 
 type OverlayView =
   | "home"
@@ -150,13 +157,16 @@ export const App: React.FC = () => {
   const [privacyActive, setPrivacyActive] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(true);
-  const [reconnecting, setReconnecting] = useState({
+  const [reconnecting, setReconnecting] = useState<ReconnectingState>({
     active: false,
     attempt: 0,
     maxAttempts: RECONNECT_DELAYS_MS.length,
   });
 
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<WebSocketLike | null>(null);
+  const connectionGenRef = useRef(0);
+  const authTokenRef = useRef<string | null>(null);
+  const wsLifecycleRef = useRef<WsLifecycleController | null>(null);
   const pipelineRef = useRef<SaathiAudioPipeline | null>(null);
   const lastFingerprintRef = useRef<string>("");
   const controlsTimerRef = useRef<number | null>(null);
@@ -432,16 +442,11 @@ export const App: React.FC = () => {
     pipelineRef.current = pipeline;
 
     return () => {
-      intentionalStopRef.current = true;
-      clearReconnectTimer();
+      wsLifecycleRef.current?.stop();
       pipeline.dispose();
       pipelineRef.current = null;
       if (controlsTimerRef.current !== null) {
         window.clearTimeout(controlsTimerRef.current);
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
       }
     };
   }, [clearReconnectTimer, sendJson]);
@@ -453,6 +458,7 @@ export const App: React.FC = () => {
 
       switch (msg.type) {
         case "session_ready": {
+          wsLifecycleRef.current?.markSessionReady();
           reconnectAttemptRef.current = 0;
           setIsConnecting(false);
           setReconnecting({
@@ -580,6 +586,7 @@ export const App: React.FC = () => {
           break;
         }
         case "stopped": {
+          wsLifecycleRef.current?.markStopped();
           intentionalStopRef.current = true;
           clearReconnectTimer();
           setHighlight(null);
@@ -594,108 +601,88 @@ export const App: React.FC = () => {
     [clearReconnectTimer, sendControlsSnapshot, sendJson]
   );
 
-  const connectAndStart = useCallback(
-    async (isReconnect = false) => {
-      if (!isReconnect) {
-        intentionalStopRef.current = false;
-        reconnectAttemptRef.current = 0;
-        clearReconnectTimer();
-        setErrorText(null);
-      }
+  const handleServerMessageRef = useRef(handleServerMessage);
+  handleServerMessageRef.current = handleServerMessage;
 
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        return;
-      }
-
-      setIsConnecting(true);
-      const micAvailable = (await pipelineRef.current?.checkMicAvailability()) ?? false;
-      const wsUrl = buildWebSocketUrl();
-      const ws = new WebSocket(wsUrl);
-      ws.binaryType = "arraybuffer";
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        sendJson({
-          type: "start",
-          clientKind: "web_sim",
-          locale: localeRef.current,
-          micAvailable,
-          goal: toGoalSpec(goalRef.current),
-          mode: "auto",
-        });
-        sendJson({
-          type: "voice_config",
-          locale: localeRef.current,
-          voiceId: voiceIdRef.current,
-          speechRate: speechRateRef.current,
-        });
-      };
-
-      ws.onmessage = (event) => {
-        if (typeof event.data === "string") {
-          handleServerMessage(event.data);
-        } else if (event.data instanceof ArrayBuffer && !privacyActiveRef.current) {
-          const gen = pipelineRef.current?.guard.generation ?? 0;
-          pipelineRef.current?.enqueuePcm24k(event.data, gen);
-        }
-      };
-
-      ws.onerror = () => {
-        setIsConnecting(false);
-        if (!sessionActiveRef.current) {
-          setErrorText(getLanguageEntry(localeRef.current).strings.errorConnection);
-        }
-      };
-
-      ws.onclose = () => {
-        setIsConnecting(false);
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-        }
-        setHighlight(null);
-        setV2Guidance(null);
-        pipelineRef.current?.stop();
-
-        if (!intentionalStopRef.current && sessionActiveRef.current) {
-          const attemptIdx = reconnectAttemptRef.current;
-          if (attemptIdx < RECONNECT_DELAYS_MS.length) {
-            const delayMs = RECONNECT_DELAYS_MS[attemptIdx];
-            reconnectAttemptRef.current = attemptIdx + 1;
-            setStatus("paused");
-            setReconnecting({
-              active: true,
-              attempt: attemptIdx + 1,
-              maxAttempts: RECONNECT_DELAYS_MS.length,
-            });
-            clearReconnectTimer();
-            reconnectTimerRef.current = window.setTimeout(() => {
-              reconnectTimerRef.current = null;
-              connectAndStart(true).catch(() => undefined);
-            }, delayMs);
-            return;
-          }
-
-          setReconnecting({
-            active: false,
-            attempt: RECONNECT_DELAYS_MS.length,
-            maxAttempts: RECONNECT_DELAYS_MS.length,
+  if (!wsLifecycleRef.current) {
+    wsLifecycleRef.current = new WsLifecycleController({
+      refs: {
+        wsRef,
+        connectionGenRef,
+        intentionalStopRef,
+        reconnectAttemptRef,
+        reconnectTimerRef,
+        authTokenRef,
+      },
+      reconnectDelaysMs: RECONNECT_DELAYS_MS,
+      buildUrl: () => buildWebSocketUrl(),
+      createWebSocket: (url, protocols) => {
+        const resolved =
+          protocols ?? buildWebSocketProtocols(authTokenRef.current);
+        return resolved ? new WebSocket(url, resolved) : new WebSocket(url);
+      },
+      callbacks: {
+        checkMicAvailability: async () =>
+          (await pipelineRef.current?.checkMicAvailability()) ?? false,
+        isSessionActive: () => sessionActiveRef.current,
+        onOpen: (micAvailable) => {
+          sendJson({
+            type: "start",
+            clientKind: "web_sim",
+            locale: localeRef.current,
+            micAvailable,
+            goal: toGoalSpec(goalRef.current),
+            mode: "auto",
           });
-          setStatus("paused");
-          setErrorText(getLanguageEntry(localeRef.current).strings.reconnectFailedBanner);
-          return;
-        }
+          sendJson({
+            type: "voice_config",
+            locale: localeRef.current,
+            voiceId: voiceIdRef.current,
+            speechRate: speechRateRef.current,
+          });
+        },
+        onTextMessage: (data) => {
+          handleServerMessageRef.current(data);
+        },
+        onBinaryMessage: (data) => {
+          if (!privacyActiveRef.current) {
+            const gen = pipelineRef.current?.guard.generation ?? 0;
+            pipelineRef.current?.enqueuePcm24k(data, gen);
+          }
+        },
+        onErrorText: (message) => {
+          setErrorText(message);
+        },
+        onConnectionErrorText: () =>
+          getLanguageEntry(localeRef.current).strings.errorConnection,
+        onReconnectFailedText: () =>
+          getLanguageEntry(localeRef.current).strings.reconnectFailedBanner,
+        onConnectingChange: (connecting) => {
+          setIsConnecting(connecting);
+        },
+        onClearTransientUi: () => {
+          setHighlight(null);
+          setV2Guidance(null);
+        },
+        onStopAudioPipeline: () => {
+          pipelineRef.current?.stop();
+        },
+        onSessionActiveChange: (active) => {
+          setSessionActive(active);
+        },
+        onStatusChange: (nextStatus) => {
+          setStatus(nextStatus);
+        },
+        onReconnectingChange: (state) => {
+          setReconnecting(state);
+        },
+      },
+    });
+  }
 
-        setReconnecting({
-          active: false,
-          attempt: 0,
-          maxAttempts: RECONNECT_DELAYS_MS.length,
-        });
-        setSessionActive(false);
-        setStatus("disconnected");
-      };
-    },
-    [clearReconnectTimer, handleServerMessage, sendJson]
-  );
+  const connectAndStart = useCallback(async (isReconnect = false) => {
+    await wsLifecycleRef.current?.connectAndStart(isReconnect);
+  }, []);
 
   const handlePause = useCallback(() => {
     setHighlight(null);
@@ -706,8 +693,6 @@ export const App: React.FC = () => {
   }, [sendJson]);
 
   const handleStop = useCallback(() => {
-    intentionalStopRef.current = true;
-    clearReconnectTimer();
     setReconnecting({
       active: false,
       attempt: 0,
@@ -718,13 +703,10 @@ export const App: React.FC = () => {
     setPrivacyActive(false);
     pipelineRef.current?.stop();
     sendJson({ type: "stop", reason: "user_stop" });
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
+    wsLifecycleRef.current?.stop();
     setSessionActive(false);
     setStatus("disconnected");
-  }, [clearReconnectTimer, sendJson]);
+  }, [sendJson]);
 
   const handleStart = useCallback(() => {
     setActiveView("home");

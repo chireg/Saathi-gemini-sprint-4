@@ -27,6 +27,7 @@ from app.session import SessionController
 
 
 _STRONG_SECRET = "prod-hmac-secret-at-least-32-bytes-long!"
+_ISSUER_KEY = "prod-issuer-key-at-least-24-bytes!"
 _FAKE_GEMINI_KEY = "AIzaSyTESTKEY0000000000000000000000"
 
 
@@ -132,16 +133,127 @@ async def test_action_ledger_dispatched_then_verified_on_next_screen() -> None:
         assert outcome.executed is True
         assert seen_statuses == ["dispatched"]
 
-        # executed=True stays dispatched until a newer screen observation verifies it.
+        # executed=True transitions dispatched -> acknowledged until postcondition verifies.
         snap = ctrl.get_action_ledger_snapshot()
         assert len(snap) == 1
-        assert snap[0]["status"] == "dispatched"
+        assert snap[0]["status"] == "acknowledged"
         assert snap[0]["screenVersion"] == 1
+        assert snap[0]["sourceApp"] == "com.example.demo"
 
-        # Next screen version marks the dispatched action as verified.
-        await ctrl._handle_screen_observation(_make_obs(2))
+        # Same app with a CHANGED semantic signature verifies the acknowledged tap.
+        await ctrl._handle_screen_observation(
+            _make_obs(
+                2,
+                elements=[
+                    UiElement(
+                        id="el_done",
+                        text="Updated",
+                        role="button",
+                        clickable=True,
+                        enabled=True,
+                        visible=True,
+                    )
+                ],
+            )
+        )
         snap_after = ctrl.get_action_ledger_snapshot()
         assert snap_after[0]["status"] == "verified"
+    finally:
+        await ctrl.close()
+
+
+@pytest.mark.asyncio
+async def test_action_ledger_negative_postconditions_and_unacked_stay_unknown() -> None:
+    tx = _Recorder()
+    ctrl = SessionController(
+        settings=Settings(_env_file=None, SAATHI_AGENT_MODE="deterministic"),
+        send_json=tx.send_json,
+        send_bytes=tx.send_bytes,
+    )
+    try:
+        ctrl.execution_mode = "auto"
+        await ctrl._handle_screen_observation(_make_obs(1, app_package="com.example.a"))
+
+        # 1) Unacknowledged dispatched tap + unrelated app switch MUST become unknown (never verified).
+        ctrl._record_action_ledger(
+            request_id="unacked_tap",
+            action="tap",
+            target_element_id="el_btn",
+            screen_version=1,
+            goal_rev=ctrl.domain.goal_rev,
+            guidance_rev=1,
+            status="dispatched",
+            source_app="com.example.a",
+            source_semantic_sig=("com.example.a", "Main", (("button", "Continue", "", None, None, True),)),
+        )
+        await ctrl._handle_screen_observation(_make_obs(2, app_package="com.example.unrelated"))
+        assert ctrl.action_ledger["unacked_tap"].status == "unknown"
+        assert ctrl.action_ledger["unacked_tap"].reason == "superseded_unacknowledged"
+        assert ctrl.get_diagnostics_snapshot()["actionsVerified"] == 0
+
+        # 2) Acknowledged tap + unchanged semantic sig stays acknowledged (not verified).
+        sig_v2 = ("com.example.unrelated", "Main", (("button", "Continue", "", None, None, True),))
+        ctrl._record_action_ledger(
+            request_id="acked_same_sig",
+            action="tap",
+            target_element_id="el_btn",
+            screen_version=2,
+            goal_rev=ctrl.domain.goal_rev,
+            guidance_rev=2,
+            status="acknowledged",
+            source_app="com.example.unrelated",
+            source_semantic_sig=sig_v2,
+        )
+        await ctrl._handle_screen_observation(_make_obs(3, app_package="com.example.unrelated"))
+        assert ctrl.action_ledger["acked_same_sig"].status == "acknowledged"
+        assert ctrl.get_diagnostics_snapshot()["actionsVerified"] == 0
+
+        # 3) Acknowledged tap + unrelated app switch becomes unknown.
+        await ctrl._handle_screen_observation(_make_obs(4, app_package="com.example.other"))
+        assert ctrl.action_ledger["acked_same_sig"].status == "unknown"
+        assert ctrl.get_diagnostics_snapshot()["actionsVerified"] == 0
+
+        # 4) open_app only verifies when new app matches expected_app_name.
+        ctrl._record_action_ledger(
+            request_id="open_maps_wrong",
+            action="open_app",
+            target_element_id=None,
+            screen_version=4,
+            goal_rev=ctrl.domain.goal_rev,
+            guidance_rev=3,
+            status="acknowledged",
+            source_app="com.example.other",
+            expected_app_name="Maps",
+        )
+        await ctrl._handle_screen_observation(_make_obs(5, app_package="com.example.calc"))
+        assert ctrl.action_ledger["open_maps_wrong"].status == "unknown"
+        assert ctrl.get_diagnostics_snapshot()["actionsVerified"] == 0
+
+        ctrl._record_action_ledger(
+            request_id="open_maps_ok",
+            action="open_app",
+            target_element_id=None,
+            screen_version=5,
+            goal_rev=ctrl.domain.goal_rev,
+            guidance_rev=4,
+            status="acknowledged",
+            source_app="com.example.calc",
+            expected_app_name="Maps",
+        )
+        await ctrl._handle_screen_observation(
+            ScreenObservationMessage(
+                appPackage="com.google.android.apps.maps",
+                appLabel="Maps",
+                screenTitle="Explore",
+                screenVersion=6,
+                timestampMs=2000,
+                viewportWidth=1080,
+                viewportHeight=2400,
+                elements=[],
+            )
+        )
+        assert ctrl.action_ledger["open_maps_ok"].status == "verified"
+        assert ctrl.get_diagnostics_snapshot()["actionsVerified"] == 1
     finally:
         await ctrl.close()
 
@@ -277,6 +389,7 @@ async def test_allow_auto_mode_kill_switch_blocks_execution_mode_and_action() ->
         ALLOW_AUTO_MODE=False,
         AUTH_REQUIRED=True,
         AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
         ALLOWED_ORIGINS="https://staging.saathi.example",
         SAATHI_AGENT_MODE="deterministic",
     )
@@ -284,6 +397,7 @@ async def test_allow_auto_mode_kill_switch_blocks_execution_mode_and_action() ->
     assert summary["saathiEnv"] == "staging"
     assert summary["allowAutoMode"] is False
     assert _STRONG_SECRET not in json.dumps(summary)
+    assert _ISSUER_KEY not in json.dumps(summary)
 
     ctrl = SessionController(
         settings=settings,
@@ -334,6 +448,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
         ALLOW_FIXTURE_MODE=False,
         AUTH_REQUIRED=True,
         AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
         ALLOWED_ORIGINS="https://staging.saathi.example",
     )
     valid_staging.validate_deployment_config()
@@ -347,6 +462,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
         ALLOW_FIXTURE_MODE=False,
         AUTH_REQUIRED=True,
         AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
         ALLOWED_ORIGINS="https://saathi.example.com",
     )
     valid_prod.validate_deployment_config()
@@ -360,6 +476,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 ALLOW_FIXTURE_MODE=True,
                 AUTH_REQUIRED=True,
                 AUTH_SECRET=_STRONG_SECRET,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="https://saathi.example.com",
             ).validate_deployment_config()
 
@@ -370,6 +487,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 _env_file=None,
                 SAATHI_ENV=env,
                 AUTH_REQUIRED=True,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="https://saathi.example.com",
             ).validate_deployment_config()
 
@@ -379,6 +497,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 SAATHI_ENV=env,
                 AUTH_REQUIRED=True,
                 AUTH_SECRET="",
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="https://saathi.example.com",
             ).validate_deployment_config()
 
@@ -388,6 +507,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 SAATHI_ENV=env,
                 AUTH_REQUIRED=True,
                 AUTH_SECRET="too-short-secret",
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="https://saathi.example.com",
             ).validate_deployment_config()
 
@@ -401,6 +521,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 GEMINI_API_KEY="your_gemini_api_key_here",
                 AUTH_REQUIRED=True,
                 AUTH_SECRET=_STRONG_SECRET,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="https://saathi.example.com",
             ).validate_deployment_config()
 
@@ -412,6 +533,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 SAATHI_ENV=env,
                 AUTH_REQUIRED=True,
                 AUTH_SECRET=_STRONG_SECRET,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="   ",
             ).validate_deployment_config()
 
@@ -421,6 +543,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 SAATHI_ENV=env,
                 AUTH_REQUIRED=True,
                 AUTH_SECRET=_STRONG_SECRET,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS="*",
             ).validate_deployment_config()
 
@@ -440,6 +563,7 @@ def test_validate_deployment_config_staging_and_production() -> None:
                 SAATHI_ENV="production",
                 AUTH_REQUIRED=True,
                 AUTH_SECRET=_STRONG_SECRET,
+                SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
                 ALLOWED_ORIGINS=bad_origin,
             ).validate_deployment_config()
 
@@ -540,6 +664,7 @@ def test_concurrent_authenticated_sessions_token_refresh_expiry_and_payload_limi
         ALLOW_FIXTURE_MODE=False,
         AUTH_REQUIRED=True,
         AUTH_SECRET=_STRONG_SECRET,
+        SAATHI_TOKEN_ISSUER_KEY=_ISSUER_KEY,
         ALLOWED_ORIGINS="https://saathi.example.com",
         MAX_CONCURRENT_SESSIONS=10,
         MAX_SESSIONS_PER_USER=1,
@@ -552,8 +677,16 @@ def test_concurrent_authenticated_sessions_token_refresh_expiry_and_payload_limi
     assert client.get("/api/metrics").status_code == 401
 
     # Issue tokens for two distinct users.
-    r1 = client.post("/api/auth/token", json={"userId": "user_alpha"})
-    r2 = client.post("/api/auth/token", json={"userId": "user_beta"})
+    r1 = client.post(
+        "/api/auth/token",
+        json={"userId": "user_alpha"},
+        headers={"X-Saathi-Issuer-Key": _ISSUER_KEY},
+    )
+    r2 = client.post(
+        "/api/auth/token",
+        json={"userId": "user_beta"},
+        headers={"X-Saathi-Issuer-Key": _ISSUER_KEY},
+    )
     assert r1.status_code == 200 and r2.status_code == 200
     tok_a = r1.json()["token"]
     tok_b = r2.json()["token"]

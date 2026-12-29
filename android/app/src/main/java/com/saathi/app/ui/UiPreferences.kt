@@ -73,6 +73,13 @@ object UiPreferences {
         SaathiPreferences(context).serverWsUrl = url
     }
 
+    fun loadSessionAuthToken(context: Context): String? =
+        SaathiPreferences(context).sessionAuthToken
+
+    fun saveSessionAuthToken(context: Context, token: String?) {
+        SaathiPreferences(context).sessionAuthToken = token
+    }
+
     fun loadTrustedPersonName(context: Context): String =
         SaathiPreferences(context).trustedPersonName
 

@@ -171,6 +171,32 @@ class ScreenStateRepository {
     }
 
     /**
+     * Atomically updates local bounds (and optionally element metadata) for an already-committed
+     * revision during a geometry-only relayout. Never advances `screenRevision` or stamps an
+     * uncommitted `candidateRev`.
+     */
+    fun updateBoundsForCommittedRevision(
+        committedRev: Int,
+        windowId: Int,
+        updatedBoundsMap: Map<String, LocalBounds>,
+        updatedObservation: ScreenObservationMessage? = null,
+    ): Boolean {
+        synchronized(lock) {
+            val current = _latestSnapshot.value ?: return false
+            if (current.sessionGeneration != currentGeneration) return false
+            if (current.screenRevision != committedRev) return false
+            if (current.windowId != windowId) return false
+            val committedObs = updatedObservation?.copy(screenVersion = committedRev) ?: current.observation
+            _latestSnapshot.value = current.copy(
+                localBoundsMap = updatedBoundsMap.toMap(),
+                visibleElements = committedObs.elements,
+                observation = committedObs,
+            )
+            return true
+        }
+    }
+
+    /**
      * Validates that a model response matches the current session generation, exact current
      * screen revision, and has not arrived out of order behind a newer accepted request.
      */
@@ -296,5 +322,46 @@ class ScreenStateRepository {
                 imePackages = imePackages,
             )
         }
+    }
+}
+
+/**
+ * Pure JVM-testable coalescing window limiter ensuring rapid `TYPE_WINDOW_CONTENT_CHANGED`
+ * bursts can never starve observation past [maxCoalesceWaitMs].
+ */
+class InspectionCoalescer(
+    val maxCoalesceWaitMs: Long = DEFAULT_MAX_COALESCE_WAIT_MS,
+) {
+    private val lock = Any()
+    private var firstPendingAtMs: Long? = null
+
+    fun nextDelayMs(nowMs: Long, requestedDelayMs: Long): Long {
+        val safeRequested = requestedDelayMs.coerceIn(0L, maxCoalesceWaitMs)
+        synchronized(lock) {
+            val first = firstPendingAtMs
+            if (first == null) {
+                firstPendingAtMs = nowMs
+                return safeRequested
+            }
+            val elapsed = (nowMs - first).coerceAtLeast(0L)
+            val remaining = (maxCoalesceWaitMs - elapsed).coerceAtLeast(0L)
+            return minOf(safeRequested, remaining)
+        }
+    }
+
+    fun markStarted() {
+        synchronized(lock) {
+            firstPendingAtMs = null
+        }
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            firstPendingAtMs = null
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_COALESCE_WAIT_MS = 450L
     }
 }

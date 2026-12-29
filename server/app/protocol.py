@@ -694,7 +694,7 @@ class PerformActionMessage(StrictModel):
     targetElementId: str | None = Field(default=None, max_length=64)
     text: str | None = Field(default=None, max_length=160)
     appName: str | None = Field(default=None, max_length=64)
-    submit: bool = True
+    submit: bool = False
     sliderPercent: int | None = Field(default=None, ge=0, le=100)
     screenVersion: int = Field(ge=0)
     goalRev: int = Field(ge=0)

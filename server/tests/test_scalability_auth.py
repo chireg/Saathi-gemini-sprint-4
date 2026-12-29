@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 import time
 
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 import pytest
 
@@ -177,9 +179,12 @@ def test_metrics_registry_percentiles_and_zero_pii_snapshot() -> None:
 
 
 def test_http_readyz_voices_metrics_and_auth_enforcement() -> None:
+    issuer_key = "issuer-secret-key-for-tests-123456"
     cfg = Settings(
+        _env_file=None,
         AUTH_REQUIRED=True,
         AUTH_SECRET="http-auth-test-secret",
+        SAATHI_TOKEN_ISSUER_KEY=issuer_key,
         MAX_CONCURRENT_SESSIONS=2,
         MAX_SESSIONS_PER_USER=1,
         SAATHI_AGENT_MODE="deterministic",
@@ -215,11 +220,43 @@ def test_http_readyz_voices_metrics_and_auth_enforcement() -> None:
         # /api/metrics is auth-gated when AUTH_REQUIRED=true
         assert client.get("/api/metrics").status_code == 401
 
-        # Issue token
-        r_tok = client.post("/api/auth/token", json={"userId": "senior_01"})
+        # Issue token requires valid X-Saathi-Issuer-Key
+        r_unauth = client.post("/api/auth/token", json={"userId": "senior_01"})
+        assert r_unauth.status_code == 401
+        assert r_unauth.json() == {
+            "error": "AUTH_INVALID",
+            "message": "Issuer authentication required.",
+        }
+
+        r_wrong = client.post(
+            "/api/auth/token",
+            json={"userId": "senior_01"},
+            headers={"X-Saathi-Issuer-Key": "wrong-issuer-key-000000000000"},
+        )
+        assert r_wrong.status_code == 401
+        assert r_wrong.json()["error"] == "AUTH_INVALID"
+
+        # Valid issuer key issues a token strictly scoped to "session"
+        r_tok = client.post(
+            "/api/auth/token",
+            json={"userId": "senior_01"},
+            headers={"X-Saathi-Issuer-Key": issuer_key},
+        )
         assert r_tok.status_code == 200
-        tok = r_tok.json()["token"]
+        tok_body = r_tok.json()
+        tok = tok_body["token"]
+        assert tok_body["scope"] == "session"
         assert "http-auth-test-secret" not in r_tok.text
+        assert issuer_key not in r_tok.text
+
+        # Arbitrary elevated scopes are rejected when AUTH_REQUIRED=true
+        r_admin = client.post(
+            "/api/auth/token",
+            json={"userId": "senior_01", "scope": "admin"},
+            headers={"X-Saathi-Issuer-Key": issuer_key},
+        )
+        assert r_admin.status_code == 403
+        assert r_admin.json()["error"] == "AUTH_INVALID"
 
         # Authorized /api/metrics succeeds (header and query param)
         r_m = client.get("/api/metrics", headers={"Authorization": f"Bearer {tok}"})
@@ -233,10 +270,16 @@ def test_http_readyz_voices_metrics_and_auth_enforcement() -> None:
         new_tok = r_ref.json()["token"]
         assert new_tok != tok
 
-        # WS /ws rejects unauthenticated connection when AUTH_REQUIRED=true
-        with pytest.raises(Exception):
+        # WS /ws rejects unauthenticated connection and ?userId= spoofing when AUTH_REQUIRED=true
+        with pytest.raises(WebSocketDisconnect) as unauth_ws:
             with client.websocket_connect("/ws"):
                 pass
+        assert unauth_ws.value.code == 1008
+
+        with pytest.raises(WebSocketDisconnect) as spoof_ws:
+            with client.websocket_connect("/ws?userId=spoofed_admin"):
+                pass
+        assert spoof_ws.value.code == 1008
 
         # WS /ws accepts authenticated connection and rejects duplicate session for same user
         with client.websocket_connect(f"/ws?token={new_tok}") as ws1:
@@ -258,11 +301,208 @@ def test_http_readyz_voices_metrics_and_auth_enforcement() -> None:
             assert seen_phases == ["INITIALIZING", "CONNECTING", "CONNECTED"]
 
             # Second simultaneous WS with same user token is rejected
-            with pytest.raises(Exception):
+            with pytest.raises(WebSocketDisconnect) as dup_ws:
                 with client.websocket_connect(f"/ws?token={new_tok}"):
                     pass
+            assert dup_ws.value.code == 1008
 
             ws1.send_json({"type": "stop", "reason": "user_stop"})
+
+
+def test_ws_auth_transports_header_subprotocol_expiry_and_refresh() -> None:
+    secret = "ws-auth-transport-test-secret-0123456789"
+    issuer_key = "ws-issuer-key-for-tests-0123456789"
+    cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="staging",
+        AUTH_REQUIRED=True,
+        AUTH_SECRET=secret,
+        SAATHI_TOKEN_ISSUER_KEY=issuer_key,
+        ALLOWED_ORIGINS="https://staging.saathi.example",
+        MAX_CONCURRENT_SESSIONS=4,
+        MAX_SESSIONS_PER_USER=1,
+        SAATHI_AGENT_MODE="deterministic",
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        r_tok = client.post(
+            "/api/auth/token",
+            json={"userId": "user_hdr"},
+            headers={"X-Saathi-Issuer-Key": issuer_key},
+        )
+        assert r_tok.status_code == 200
+        tok = r_tok.json()["token"]
+
+        # (a) Authorization: Bearer <token> header
+        with client.websocket_connect(
+            "/ws?userId=spoofed_other",
+            headers={"Authorization": f"Bearer {tok}"},
+        ) as ws_hdr:
+            ws_hdr.send_json(
+                {
+                    "type": "voice_config",
+                    "locale": "en-IN",
+                    "voiceId": "Fola",
+                    "speechRate": 1.0,
+                }
+            )
+            assert ws_hdr.receive_json()["type"] == "session_state"
+            # Duplicate session for user_hdr proves ?userId=spoofed_other was ignored
+            with pytest.raises(WebSocketDisconnect) as dup_ws:
+                with client.websocket_connect(
+                    "/ws?userId=different_user",
+                    headers={"Authorization": f"Bearer {tok}"},
+                ):
+                    pass
+            assert dup_ws.value.code == 1008
+            ws_hdr.send_json({"type": "stop", "reason": "user_stop"})
+
+        # (b) Sec-WebSocket-Protocol: saathi.bearer.<token>
+        subproto = f"saathi.bearer.{tok}"
+        with client.websocket_connect("/ws", subprotocols=[subproto]) as ws_sub:
+            assert ws_sub.accepted_subprotocol == subproto
+            ws_sub.send_json(
+                {
+                    "type": "voice_config",
+                    "locale": "en-IN",
+                    "voiceId": "Fola",
+                    "speechRate": 1.0,
+                }
+            )
+            assert ws_sub.receive_json()["type"] == "session_state"
+            ws_sub.send_json({"type": "stop", "reason": "user_stop"})
+
+        # Invalid token rejected (1008) on header and subprotocol
+        with pytest.raises(WebSocketDisconnect) as bad_hdr:
+            with client.websocket_connect(
+                "/ws", headers={"Authorization": "Bearer not.a-valid-token"}
+            ):
+                pass
+        assert bad_hdr.value.code == 1008
+
+        with pytest.raises(WebSocketDisconnect) as bad_sub:
+            with client.websocket_connect(
+                "/ws", subprotocols=["saathi.bearer.not.a-valid-token"]
+            ):
+                pass
+        assert bad_sub.value.code == 1008
+
+        # Expired token rejected (1008) on header and subprotocol
+        expired_tok, _ = issue_token("user_exp", secret, ttl_seconds=60, now=1_000_000)
+        with pytest.raises(WebSocketDisconnect) as exp_hdr:
+            with client.websocket_connect(
+                "/ws", headers={"Authorization": f"Bearer {expired_tok}"}
+            ):
+                pass
+        assert exp_hdr.value.code == 1008
+
+        with pytest.raises(WebSocketDisconnect) as exp_sub:
+            with client.websocket_connect(
+                "/ws", subprotocols=[f"saathi.bearer.{expired_tok}"]
+            ):
+                pass
+        assert exp_sub.value.code == 1008
+
+        # Refresh token works and new token connects cleanly via subprotocol
+        r_ref = client.post(
+            "/api/auth/refresh",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        assert r_ref.status_code == 200
+        refreshed = r_ref.json()["token"]
+        assert refreshed != tok
+        assert r_ref.json()["scope"] == "session"
+
+        ref_subproto = f"saathi.bearer.{refreshed}"
+        with client.websocket_connect("/ws", subprotocols=[ref_subproto]) as ws_ref:
+            assert ws_ref.accepted_subprotocol == ref_subproto
+            ws_ref.send_json({"type": "stop", "reason": "user_stop"})
+
+
+def test_token_issuer_key_required_for_non_local_even_without_auth_required() -> None:
+    issuer_key = "staging-issuer-key-0123456789"
+    cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV="staging",
+        AUTH_REQUIRED=False,
+        SAATHI_TOKEN_ISSUER_KEY=issuer_key,
+        ALLOWED_ORIGINS="https://staging.saathi.example",
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        assert client.post("/api/auth/token", json={"userId": "u1"}).status_code == 401
+        r_ok = client.post(
+            "/api/auth/token",
+            json={"userId": "u1"},
+            headers={"X-Saathi-Issuer-Key": issuer_key},
+        )
+        assert r_ok.status_code == 200
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_validate_deployment_config_requires_token_issuer_key(env: str) -> None:
+    strong_secret = "s" * 32
+    valid_issuer = "k" * 24
+
+    # Missing SAATHI_TOKEN_ISSUER_KEY fails fast
+    with pytest.raises(ValueError, match="SAATHI_TOKEN_ISSUER_KEY"):
+        Settings(
+            _env_file=None,
+            SAATHI_ENV=env,
+            AUTH_REQUIRED=True,
+            AUTH_SECRET=strong_secret,
+            ALLOWED_ORIGINS="https://saathi.example.com",
+        ).validate_deployment_config()
+
+    # Blank SAATHI_TOKEN_ISSUER_KEY fails fast
+    with pytest.raises(ValueError, match="SAATHI_TOKEN_ISSUER_KEY"):
+        Settings(
+            _env_file=None,
+            SAATHI_ENV=env,
+            AUTH_REQUIRED=True,
+            AUTH_SECRET=strong_secret,
+            SAATHI_TOKEN_ISSUER_KEY="   ",
+            ALLOWED_ORIGINS="https://saathi.example.com",
+        ).validate_deployment_config()
+
+    # Short SAATHI_TOKEN_ISSUER_KEY (< 24 chars) fails fast
+    with pytest.raises(ValueError, match="SAATHI_TOKEN_ISSUER_KEY"):
+        Settings(
+            _env_file=None,
+            SAATHI_ENV=env,
+            AUTH_REQUIRED=True,
+            AUTH_SECRET=strong_secret,
+            SAATHI_TOKEN_ISSUER_KEY="short-key-123",
+            ALLOWED_ORIGINS="https://saathi.example.com",
+        ).validate_deployment_config()
+
+    # Valid SAATHI_TOKEN_ISSUER_KEY passes and raw helper strips whitespace
+    valid_cfg = Settings(
+        _env_file=None,
+        SAATHI_ENV=env,
+        AUTH_REQUIRED=True,
+        AUTH_SECRET=strong_secret,
+        SAATHI_TOKEN_ISSUER_KEY=f"  {valid_issuer}  ",
+        ALLOWED_ORIGINS="https://saathi.example.com",
+    )
+    valid_cfg.validate_deployment_config()
+    assert valid_cfg.raw_token_issuer_key() == valid_issuer
+    assert valid_issuer not in json.dumps(valid_cfg.redacted_summary())
+
+
+def test_release_gate_defaults_disable_auto_mode() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    dockerfile = (repo_root / "Dockerfile").read_text(encoding="utf-8")
+    env_example = (repo_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "ALLOW_AUTO_MODE=false" in dockerfile
+    assert "ALLOW_AUTO_MODE=true" not in dockerfile
+    assert "local defaults only" in dockerfile.lower()
+
+    assert "ALLOW_AUTO_MODE=false" in env_example
+    assert "ALLOW_AUTO_MODE=true" not in env_example
+    assert "SAATHI_TOKEN_ISSUER_KEY=replace_with_issuer_secret_for_staging_and_prod" in env_example
+    assert "local defaults only" in env_example.lower()
 
 
 @pytest.mark.asyncio

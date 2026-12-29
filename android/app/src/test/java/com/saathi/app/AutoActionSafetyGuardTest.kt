@@ -143,7 +143,7 @@ class AutoActionSafetyGuardTest {
                 requestId = "act_open",
                 action = ActionKind.OPEN_APP,
                 appName = blockedApp,
-                screenVersion = 0,
+                screenVersion = 4,
                 goalRev = 1,
                 guidanceRev = 1,
             )
@@ -158,7 +158,7 @@ class AutoActionSafetyGuardTest {
             requestId = "act_open_ok",
             action = ActionKind.OPEN_APP,
             appName = "Settings",
-            screenVersion = 0,
+            screenVersion = 4,
             goalRev = 1,
             guidanceRev = 1,
         )
