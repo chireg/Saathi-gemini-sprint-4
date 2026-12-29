@@ -204,7 +204,7 @@ OUTPUT ONLY valid JSON with these exact keys (no markdown fences, no commentary)
   "submit": false,
   "slider_percent": null,
   "cue_label": "short label (2-4 words)",
-  "spoken_narration": "1 short calm sentence in the user's locale",
+  "spoken_narration": "empty string for routine actions; 1 short calm sentence ONLY for complete, clarify, wait, caution, or recovery",
   "evidence": ["exact element ids/labels proving completion or choice"],
   "suggested_next_step": "optional logical follow-up goal when action=complete, else null",
   "offer_prompt": "optional warm follow-up question when action=complete, else null"
@@ -226,7 +226,7 @@ RULES (highest priority first):
 8. When a switch/tab/mode is NOT yet selected (`sel` is missing on the desired tab), `tap` the desired tab ID. Do NOT return `complete` in the same step.
 9. Never repeat an action from action_history that already failed or left the screen unchanged; choose an alternative visible element, scroll_down/scroll_up, navigate_back, or return clarify.
 10. Use adjust_slider(target_element_id, sliderPercent=0..100) for sliders — never repeatedly tap a slider.
-11. Keep `spoken_narration` concise, warm, and natural in the requested `locale`.
+11. For ALL routine intermediate actions (`open_app`, `tap`, `scroll_down`, `scroll_up`, `swipe_left`, `swipe_right`, `type_text`, `adjust_slider`, `navigate_back`, `go_home`), set `spoken_narration` to `""` (empty string) so speech never lags behind fast UI actions. Reserve `spoken_narration` strictly for `complete`, `clarify`, `wait`, caution confirmations, or error recovery, and keep it concise, warm, and natural in the requested `locale`.
 """
 
 

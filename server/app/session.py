@@ -13,6 +13,7 @@ import logging
 import re
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Literal
 
@@ -31,6 +32,18 @@ from app.gemini_adapter import (
 )
 from app.languages import render_template, resolve_locale
 from app.metrics import MetricsRegistry
+from app.narration import (
+    ExpiryPolicy,
+    NarrationCategory,
+    NarrationCoordinator,
+    NarrationLiveState,
+    NarrationPriority,
+    NarrationRequest,
+    PRESERVED_ON_SCREEN_CHANGE_CATEGORIES,
+    PipelineLatencyTracker,
+    SemanticDeduplicator,
+    TurnResponderGuard,
+)
 from app.protocol import (
     AUDIO_IN_HZ,
     AUDIO_OUT_HZ,
@@ -371,6 +384,18 @@ class SessionController:
         self._auto_loop_signatures: set[tuple] = set()
         self._auto_failed_replans_on_ver: tuple[int, int] = (-1, 0)
         self._last_auto_narration_at: float = 0.0
+        self._auto_initial_ack_sent_goal_rev: int = -1
+        self.narration = NarrationCoordinator()
+        self.deduplicator = SemanticDeduplicator()
+        self.turn_guard = TurnResponderGuard()
+        self.latency_tracker = PipelineLatencyTracker()
+        self._completed_action_ids: set[str] = set()
+        self._completed_action_order: deque[str] = deque(maxlen=128)
+        self._obs_received_mono: float = 0.0
+        self._last_semantic_screen_sig: tuple | None = None
+        self._guide_inactivity_task: asyncio.Task[None] | None = None
+        self._guide_inactivity_fired_screen_ver: int = -1
+        self._active_turn_seq: int = 0
         self._pending_next_step: PendingNextStepOffer | None = None
         self._notified_progress_app: str | None = None
         self._session_generation: int = 1
@@ -525,7 +550,279 @@ class SessionController:
             "actionsVerified": self._diag_actions_verified,
             "recoveryAttempts": self._diag_recovery_attempts,
             "phase": self.state_machine.current_phase.value,
+            "narration": self.narration.summary(),
+            "latency": self.latency_tracker.summary(),
         }
+
+    def record_completed_action(self, action_id: str | None) -> None:
+        if not action_id:
+            return
+        if action_id in self._completed_action_ids:
+            return
+        if len(self._completed_action_order) >= self._completed_action_order.maxlen:  # type: ignore[operator]
+            oldest = self._completed_action_order.popleft()
+            self._completed_action_ids.discard(oldest)
+        self._completed_action_order.append(action_id)
+        self._completed_action_ids.add(action_id)
+
+    def get_narration_live_state(self) -> NarrationLiveState:
+        return NarrationLiveState(
+            session_generation=self._session_generation,
+            goal_revision=self.domain.goal_rev,
+            screen_revision=(
+                self.latest_v2_obs.screenVersion
+                if self.latest_v2_obs is not None
+                else self._current_screen_rev()
+            ),
+            execution_mode=self.execution_mode,
+            paused=self.paused,
+            stopped=self.stopped,
+            privacy_active=self.privacy_active,
+            completed_goal_rev=self._last_completed_goal_rev,
+            completed_action_ids=frozenset(self._completed_action_ids),
+            active_task_id=(
+                f"g{self.domain.goal_rev}"
+                if self.latest_intent is not None
+                else None
+            ),
+            latest_app_package=(
+                self.latest_v2_obs.appPackage
+                if self.latest_v2_obs is not None
+                else None
+            ),
+            now_mono=time.monotonic(),
+        )
+
+    def build_narration_request(
+        self,
+        *,
+        text: str,
+        category: NarrationCategory,
+        expiry_policy: ExpiryPolicy,
+        priority: NarrationPriority = NarrationPriority.NORMAL,
+        action_id: str | None = None,
+        screen_revision: int | None = None,
+        expected_task_state: str | None = None,
+        is_explicit_repeat: bool = False,
+        ttl_seconds: float = 12.0,
+    ) -> NarrationRequest:
+        s_rev = (
+            screen_revision
+            if screen_revision is not None
+            else (
+                self.latest_v2_obs.screenVersion
+                if self.latest_v2_obs is not None
+                else self._current_screen_rev()
+            )
+        )
+        return NarrationRequest(
+            session_id=self.session_id,
+            session_generation=self._session_generation,
+            task_id=(
+                f"g{self.domain.goal_rev}"
+                if self.latest_intent is not None or category == NarrationCategory.VERIFIED_COMPLETION
+                else None
+            ),
+            goal_revision=self.domain.goal_rev,
+            screen_revision=s_rev,
+            action_id=action_id,
+            narration_id=self.narration.next_narration_id(),
+            playback_generation=self.playback_gen,
+            creation_timestamp=time.monotonic(),
+            expiry_policy=expiry_policy,
+            priority=priority,
+            category=category,
+            expected_task_state=(expected_task_state or self.execution_mode),
+            text=(text or "")[:400],
+            locale=self.domain.locale,
+            is_explicit_repeat=is_explicit_repeat,
+            ttl_seconds=ttl_seconds,
+        )
+
+    async def _cancel_adapter_narrations(
+        self,
+        reason: str,
+        *,
+        preserve_categories: frozenset[NarrationCategory] | None = None,
+        emit_clear: bool = False,
+    ) -> int:
+        if self._adapter is None:
+            return 0
+        cancel_fn = getattr(self._adapter, "cancel_narrations", None)
+        if not callable(cancel_fn):
+            return 0
+        sig = inspect.signature(cancel_fn)
+        if "preserve_categories" in sig.parameters:
+            cancelled = int(
+                cancel_fn(reason, preserve_categories=preserve_categories) or 0
+            )
+        else:
+            cancelled = int(cancel_fn(reason) or 0)
+        if cancelled > 0 and emit_clear:
+            screen_ver = (
+                self.latest_v2_obs.screenVersion
+                if self.latest_v2_obs is not None
+                else self._current_screen_rev()
+            )
+            await self.emit_clear_highlight(
+                "narration_cancelled", screen_ver, self._v2_guidance_rev
+            )
+        return cancelled
+
+    async def _wait_for_fresh_observation(
+        self, since_ver: int, timeout_s: float = 0.22
+    ) -> bool:
+        def _has_newer() -> bool:
+            if (
+                self._pending_latest_obs is not None
+                and self._pending_latest_obs.screenVersion > since_ver
+            ):
+                return True
+            if (
+                self.latest_v2_obs is not None
+                and self.latest_v2_obs.screenVersion > since_ver
+            ):
+                return True
+            return False
+
+        if _has_newer():
+            return True
+        deadline = time.monotonic() + max(0.01, timeout_s)
+        while time.monotonic() < deadline:
+            if self.stopped or self.paused or self.privacy_active:
+                return False
+            remaining = max(0.005, deadline - time.monotonic())
+            self._obs_event.clear()
+            if _has_newer():
+                return True
+            try:
+                await asyncio.wait_for(self._obs_event.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                return _has_newer()
+            if _has_newer():
+                return True
+        return _has_newer()
+
+    def _cancel_guide_inactivity_checkin(self) -> None:
+        task = self._guide_inactivity_task
+        self._guide_inactivity_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _schedule_guide_inactivity_checkin(
+        self,
+        obs: ScreenObservationMessage,
+        guidance_msg: AgentGuidanceMessage,
+    ) -> None:
+        self._cancel_guide_inactivity_checkin()
+        if (
+            self.execution_mode != "guide"
+            or self.paused
+            or self.stopped
+            or self.privacy_active
+            or self._guide_inactivity_fired_screen_ver == obs.screenVersion
+        ):
+            return
+        expected_ver = obs.screenVersion
+        expected_goal_rev = self.domain.goal_rev
+        delay_s = max(0.05, float(self._settings.guide_inactivity_seconds))
+
+        async def _checkin() -> None:
+            try:
+                await asyncio.sleep(delay_s)
+            except asyncio.CancelledError:
+                return
+            self._guide_inactivity_task = None
+            if (
+                self.stopped
+                or self.paused
+                or self.privacy_active
+                or self.execution_mode != "guide"
+                or self.latest_intent is None
+                or self.latest_v2_obs is None
+                or self.latest_v2_obs.screenVersion != expected_ver
+                or self.domain.goal_rev != expected_goal_rev
+                or self._guide_inactivity_fired_screen_ver == expected_ver
+            ):
+                return
+            self._guide_inactivity_fired_screen_ver = expected_ver
+            self._v2_guidance_rev += 1
+            checkin_text = (
+                "Take your time. Say 'repeat that' or 'explain it differently' if you'd like help."
+            )
+            checkin_msg = guidance_msg.model_copy(
+                update={
+                    "guidanceRev": self._v2_guidance_rev,
+                    "spokenInstruction": checkin_text,
+                    "recommendedAction": "inactivity_checkin",
+                    "playbackGen": self.playback_gen,
+                    "clarificationNeeded": False,
+                    "clarificationQuestion": None,
+                }
+            )
+            self._last_v2_guidance = checkin_msg
+            await self._emit(checkin_msg)
+            if (
+                self._adapter is not None
+                and self._adapter.mode == "gemini_live"
+                and hasattr(self._adapter, "on_v2_guidance")
+            ):
+                n_req = self.build_narration_request(
+                    text=checkin_text,
+                    category=NarrationCategory.CLARIFICATION,
+                    expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                    priority=NarrationPriority.NORMAL,
+                    screen_revision=expected_ver,
+                )
+                await self._call_adapter_v2_guidance(
+                    checkin_msg, completed=False, auto_executed=False, narration_req=n_req
+                )
+
+        self._guide_inactivity_task = asyncio.create_task(
+            _checkin(), name=f"guide-checkin-{self.session_id}"
+        )
+
+    async def _call_adapter_v2_guidance(
+        self,
+        guidance_msg: AgentGuidanceMessage,
+        *,
+        completed: bool = False,
+        auto_executed: bool = False,
+        narration_req: NarrationRequest | None = None,
+        rephrase: bool = False,
+    ) -> None:
+        if (
+            self._adapter is None
+            or self._adapter.mode != "gemini_live"
+            or not hasattr(self._adapter, "on_v2_guidance")
+        ):
+            return
+        sig = inspect.signature(self._adapter.on_v2_guidance)
+        extra_kw: dict[str, object] = {}
+        if "completed" in sig.parameters:
+            extra_kw["completed"] = completed
+        if "auto_executed" in sig.parameters:
+            extra_kw["auto_executed"] = auto_executed
+        if "narration_req" in sig.parameters and narration_req is not None:
+            extra_kw["narration_req"] = narration_req
+        if "rephrase" in sig.parameters and rephrase:
+            extra_kw["rephrase"] = rephrase
+        await self._adapter.on_v2_guidance(
+            guidance_msg, self.domain.locale, **extra_kw
+        )
+
+    async def request_auto_mode_from_voice(self) -> bool:
+        if not self._settings.allow_auto_mode:
+            await self.emit_transcript(
+                role="assistant",
+                text="Auto Mode is turned off right now. I will keep guiding you step by step.",
+                final=True,
+            )
+            return False
+        await self._handle_execution_mode(
+            ExecutionModeMessage(executionMode="auto")
+        )
+        return self.execution_mode == "auto"
 
     def _record_action_ledger(
         self,
@@ -667,13 +964,14 @@ class SessionController:
         return self._auto_planner
 
     def _schedule_deferred_v2_step(
-        self, expected_ver: int, delay_s: float = 0.35
+        self, expected_ver: int, delay_s: float = 0.0
     ) -> None:
         self._cancel_deferred_v2_obs()
 
         async def _runner() -> None:
             try:
-                await asyncio.sleep(delay_s)
+                if delay_s > 0.0:
+                    await asyncio.sleep(delay_s)
             except asyncio.CancelledError:
                 return
             self._deferred_v2_obs_task = None
@@ -1111,6 +1409,7 @@ class SessionController:
         source_obs: ScreenObservationMessage | None = None,
     ) -> ActionOutcome:
         _ = source_obs
+        t_val_start = time.perf_counter()
         if not self._settings.allow_auto_mode:
             self._diag_acceptance_reason = "auto_mode_disabled_by_server"
             return ActionOutcome(executed=False, reason="auto_mode_disabled_by_server")
@@ -1255,6 +1554,10 @@ class SessionController:
         )
         self._update_action_ledger(req_id, "dispatched")
         self._diag_actions_dispatched += 1
+        self.latency_tracker.record(
+            "action_validate_to_dispatch_ms",
+            (time.perf_counter() - t_val_start) * 1000.0,
+        )
         await self._emit(
             PerformActionMessage(
                 requestId=req_id,
@@ -1278,7 +1581,13 @@ class SessionController:
             outcome = await asyncio.wait_for(fut, timeout=4.5)
         except asyncio.TimeoutError:
             self._pending_actions.pop(req_id, None)
+            self.record_completed_action(req_id)
             self._update_action_ledger(req_id, "unknown", reason="action_timeout")
+            await self._cancel_adapter_narrations(
+                "action_completed_obsolete_audio",
+                preserve_categories=PRESERVED_ON_SCREEN_CHANGE_CATEGORIES,
+                emit_clear=True,
+            )
             logger.info(
                 "session=%s perform_action_done req=%s action=%s executed=False reason=action_timeout",
                 self.session_id,
@@ -1289,6 +1598,12 @@ class SessionController:
         finally:
             self._pending_actions.pop(req_id, None)
 
+        self.record_completed_action(req_id)
+        await self._cancel_adapter_narrations(
+            "action_completed_obsolete_audio",
+            preserve_categories=PRESERVED_ON_SCREEN_CHANGE_CATEGORIES,
+            emit_clear=True,
+        )
         logger.info(
             "session=%s perform_action_done req=%s action=%s executed=%s reason=%s",
             self.session_id,
@@ -1309,7 +1624,7 @@ class SessionController:
             and not self.privacy_active
         ):
             self._schedule_deferred_v2_step(
-                expected_ver=self.latest_v2_obs.screenVersion, delay_s=0.35
+                expected_ver=self.latest_v2_obs.screenVersion, delay_s=0.0
             )
         return outcome
 
@@ -1325,6 +1640,7 @@ class SessionController:
         pending = self._pending_actions.get(msg.requestId)
         if pending is None:
             return
+        self.record_completed_action(msg.requestId)
         if pending.action != msg.action:
             self._update_action_ledger(msg.requestId, "failed", reason="action_mismatch")
             if not pending.future.done():
@@ -1387,8 +1703,10 @@ class SessionController:
             prev_mode,
         )
         if prev_mode == "auto" and self.execution_mode == "guide":
+            self._cancel_guide_inactivity_checkin()
             self._cancel_auto_planner_task()
             self._cancel_pending_actions("handoff_to_guide")
+            await self._cancel_adapter_narrations("handoff_to_guide")
             self._last_live_turn_sig = None
             self._last_live_turn_at = 0.0
             if self.latest_intent is not None:
@@ -1407,8 +1725,10 @@ class SessionController:
                         await self._adapter.on_execution_mode_changed("guide")
                 return
         elif self.execution_mode == "guide":
+            self._cancel_guide_inactivity_checkin()
             self._cancel_auto_planner_task()
             self._cancel_pending_actions("switched_to_guide")
+            await self._cancel_adapter_narrations("mode_switch")
         if self._adapter is not None and hasattr(
             self._adapter, "on_execution_mode_changed"
         ):
@@ -1426,14 +1746,25 @@ class SessionController:
     async def handoff_auto_to_guide(self, reason: str = "user_handoff") -> bool:
         """Cancel pending Auto actions, switch to Guide Me, and preserve the user's goal."""
         _ = reason
+        self._cancel_guide_inactivity_checkin()
         self._bump_session_generation(f"handoff:{reason}")
         self._cancel_pending_actions("handoff_to_guide")
         self._cancel_pending_highlights("handoff_to_guide")
+        await self._cancel_adapter_narrations("handoff_to_guide")
         self.execution_mode = "guide"
+        self.deduplicator.reset_for_screen(preserve_clarification=True)
         self._last_live_turn_sig = None
         self._last_live_turn_at = 0.0
         self.bump_playback_gen()
         await self._emit_handoff_state()
+        screen_ver = (
+            self.latest_v2_obs.screenVersion
+            if self.latest_v2_obs is not None
+            else self._current_screen_rev()
+        )
+        await self.emit_clear_highlight(
+            "handoff_to_guide", screen_ver, self._v2_guidance_rev
+        )
         if self._adapter is not None and hasattr(
             self._adapter, "on_execution_mode_changed"
         ):
@@ -1575,7 +1906,12 @@ class SessionController:
         )
         if prev_intent != cleaned or self._v2_completed_once:
             self.domain.goal_rev += 1
+            self._cancel_guide_inactivity_checkin()
             self._cancel_pending_highlights("goal_change")
+            await self._cancel_adapter_narrations("goal_change")
+            self.deduplicator.reset_for_goal()
+            self._auto_initial_ack_sent_goal_rev = -1
+            self._guide_inactivity_fired_screen_ver = -1
 
         self._v2_completed_once = False
         self._last_completed_goal_rev = -1
@@ -1674,13 +2010,17 @@ class SessionController:
             "executionMode": self.execution_mode,
         }
 
-    async def repeat_v2_guidance(self) -> None:
+    async def repeat_v2_guidance(self, rephrase: bool = False) -> None:
         if self.privacy_active or self.stopped:
             return
+        self._cancel_guide_inactivity_checkin()
         if self.latest_v2_obs is not None and self.latest_intent is not None:
             self._last_spoken_v2_key = None
             await self._run_v2_guidance_step(
-                self.latest_v2_obs, force_refresh=True
+                self.latest_v2_obs,
+                force_refresh=True,
+                is_explicit_repeat=True,
+                rephrase=rephrase,
             )
             return
         if (
@@ -1690,8 +2030,18 @@ class SessionController:
             and self._adapter.mode == "gemini_live"
             and hasattr(self._adapter, "on_v2_guidance")
         ):
-            await self._adapter.on_v2_guidance(
-                self._last_v2_guidance, self.domain.locale, completed=False
+            n_req = self.build_narration_request(
+                text=self._last_v2_guidance.spokenInstruction,
+                category=NarrationCategory.GUIDE_STEP,
+                expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                priority=NarrationPriority.HIGH,
+                is_explicit_repeat=True,
+            )
+            await self._call_adapter_v2_guidance(
+                self._last_v2_guidance,
+                completed=False,
+                narration_req=n_req,
+                rephrase=rephrase,
             )
 
     async def cancel_v2_intent(self, reason: str = "user_stop") -> None:
@@ -1700,16 +2050,21 @@ class SessionController:
         self._last_completed_goal_rev = -1
         self._last_guide_target_sig = None
         self._auto_action_count = 0
+        self._auto_initial_ack_sent_goal_rev = -1
+        self._guide_inactivity_fired_screen_ver = -1
         self._pending_next_step = None
         self._notified_progress_app = None
         self._last_spoken_v2_key = None
         self._last_live_turn_key = None
         self._last_live_turn_sig = None
         self._last_live_turn_at = 0.0
+        self.deduplicator.reset_for_goal()
+        self._cancel_guide_inactivity_checkin()
         self._cancel_deferred_v2_obs()
         self._reset_auto_planner_state()
         self._cancel_pending_actions(reason)
         self._cancel_pending_highlights(reason)
+        await self._cancel_adapter_narrations(reason)
         runtime = self._generic_runtime
         if runtime is not None and hasattr(runtime, "clear_active_task"):
             try:
@@ -1793,6 +2148,8 @@ class SessionController:
             else ""
         )
         self._v2_guidance_rev += 1
+        self._cancel_guide_inactivity_checkin()
+        await self._cancel_adapter_narrations("task_completed")
         await self.emit_clear_highlight(
             "task_completed", screen_ver, self._v2_guidance_rev
         )
@@ -1808,6 +2165,9 @@ class SessionController:
         await self._emit(completed_msg)
         self._last_completed_goal_rev = self.domain.goal_rev
         self._last_guide_target_sig = None
+        self._auto_initial_ack_sent_goal_rev = -1
+        self._guide_inactivity_fired_screen_ver = -1
+        self.deduplicator.reset_for_goal()
         self.latest_intent = None
         self._v2_completed_once = True
         self._auto_action_count = 0
@@ -2397,14 +2757,29 @@ class SessionController:
 
     async def _handle_interrupt(self, msg: InterruptMessage) -> None:
         # Always advance playback generation immediately on interrupt.
+        t_int = time.monotonic()
         new_gen = max(self.playback_gen + 1, msg.playbackGen + 1)
         self.playback_gen = new_gen
+        self._cancel_guide_inactivity_checkin()
         self._cancel_auto_planner_task()
         self._cancel_pending_actions(msg.reason)
         self._cancel_pending_highlights(msg.reason)
+        cancelled_count = await self._cancel_adapter_narrations(msg.reason)
+        self.latency_tracker.record(
+            "interrupt_to_silence_ms", max(0.0, (time.monotonic() - t_int) * 1000.0)
+        )
         if msg.reason != "barge_in":
             await self.emit_clear_highlight(
                 msg.reason, self._current_screen_rev(), self.domain.guidance_rev
+            )
+        elif cancelled_count > 0:
+            screen_ver = (
+                self.latest_v2_obs.screenVersion
+                if self.latest_v2_obs is not None
+                else self._current_screen_rev()
+            )
+            await self.emit_clear_highlight(
+                "narration_cancelled", screen_ver, self._v2_guidance_rev
             )
         await self.emit_state("listening" if not self.paused else "paused")
         if self._adapter is not None:
@@ -2469,8 +2844,10 @@ class SessionController:
         self._pending_latest_obs = None
         self._obs_event.clear()
         self.bump_playback_gen()
+        self._cancel_guide_inactivity_checkin()
         self._cancel_auto_planner_task()
         self._cancel_pending_highlights(msg.reason)
+        await self._cancel_adapter_narrations(msg.reason)
         await self._transition_phase(SessionPhase.PAUSED, msg.reason)
         await self.emit_clear_highlight(
             msg.reason, self._current_screen_rev(), self.domain.guidance_rev
@@ -2506,8 +2883,11 @@ class SessionController:
         self._obs_event.clear()
         self._protocol_owner = "none"
         self.bump_playback_gen()
+        self._cancel_guide_inactivity_checkin()
         self._bump_session_generation(msg.reason)
         self._cancel_pending_highlights(msg.reason)
+        await self._cancel_adapter_narrations(msg.reason)
+        self.turn_guard.reset()
         await self._transition_phase(SessionPhase.TERMINATED, msg.reason)
         await self.emit_clear_highlight(
             msg.reason, self._current_screen_rev(), self.domain.guidance_rev
@@ -2530,8 +2910,10 @@ class SessionController:
         self.privacy_reason = reason
         self.paused = True
         self.bump_playback_gen()
+        self._cancel_guide_inactivity_checkin()
         self._bump_session_generation(reason)
         self._cancel_pending_highlights("privacy_blocked")
+        await self._cancel_adapter_narrations("privacy_blocked")
         self._clear_inbound_and_audio_queues()
         self.metrics.record_privacy_pause()
         await self._transition_phase(
@@ -2700,10 +3082,14 @@ class SessionController:
 
         self._highest_accepted_screen_version = msg.screenVersion
         self._diag_processed_ver = msg.screenVersion
+        self._obs_received_mono = time.monotonic()
         if msg.goalRev > self.domain.goal_rev:
             self.domain.goal_rev = msg.goalRev
 
         prev_obs = self.latest_v2_obs
+        prev_semantic_sig = self._last_semantic_screen_sig
+        new_semantic_sig = _semantic_screen_signature(msg)
+        self._last_semantic_screen_sig = new_semantic_sig
         self.latest_v2_obs = msg
         self._recent_v2_obs[msg.screenVersion] = msg
         if len(self._recent_v2_obs) > 5:
@@ -2742,9 +3128,23 @@ class SessionController:
                     entry.updated_at = now_ts
 
         if prev_obs is not None and msg.screenVersion > prev_obs.screenVersion:
+            self._cancel_guide_inactivity_checkin()
+            if prev_semantic_sig is not None and new_semantic_sig != prev_semantic_sig:
+                self.deduplicator.reset_for_screen(preserve_clarification=True)
+                if not self._pending_actions and self.execution_mode == "guide":
+                    self.deduplicator.record_user_action(
+                        f"{msg.appPackage}:v{msg.screenVersion}"
+                    )
+            cancelled_obs = await self._cancel_adapter_narrations(
+                "screen_change",
+                preserve_categories=PRESERVED_ON_SCREEN_CHANGE_CATEGORIES,
+                emit_clear=False,
+            )
             self._cancel_pending_highlights("screen_change", cancel_actions=False)
             await self.emit_clear_highlight(
-                "screen_change", msg.screenVersion, self._v2_guidance_rev
+                "narration_cancelled" if cancelled_obs > 0 else "screen_change",
+                msg.screenVersion,
+                self._v2_guidance_rev,
             )
 
         logger.info(
@@ -2770,6 +3170,19 @@ class SessionController:
             )
             return
 
+        # Suppress duplicate guidance on repeated identical observations (same screenVersion
+        # and identical semantic signature for the same goal). On incremented screenVersions,
+        # allow highlight refresh to proceed while SemanticDeduplicator suppresses repeat speech.
+        if (
+            prev_obs is not None
+            and msg.screenVersion == prev_obs.screenVersion
+            and prev_semantic_sig == new_semantic_sig
+            and self._last_v2_guidance is not None
+            and self._last_v2_guidance.currentGoal == self.latest_intent.intentText
+        ):
+            self._diag_dedupe_decision = "suppressed_duplicate_obs"
+            return
+
         # Download/install progress wait: reassure once calmly, suppress noisy % ticks,
         # and NEVER tap Cancel. Resume immediately once Open/Install/Done returns.
         if _is_download_progress_screen(msg):
@@ -2780,10 +3193,25 @@ class SessionController:
                     and self._adapter.mode == "gemini_live"
                     and hasattr(self._adapter, "on_v2_progress_wait")
                 ):
-                    await self._adapter.on_v2_progress_wait(
-                        app_label=msg.appLabel or msg.appPackage,
-                        locale=self.domain.locale,
+                    p_req = self.build_narration_request(
+                        text=f"Download in progress in {msg.appLabel or msg.appPackage}.",
+                        category=NarrationCategory.PROGRESS_UPDATE,
+                        expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                        priority=NarrationPriority.LOW,
+                        screen_revision=msg.screenVersion,
                     )
+                    p_sig = inspect.signature(self._adapter.on_v2_progress_wait)
+                    if "narration_req" in p_sig.parameters:
+                        await self._adapter.on_v2_progress_wait(
+                            app_label=msg.appLabel or msg.appPackage,
+                            locale=self.domain.locale,
+                            narration_req=p_req,
+                        )
+                    else:
+                        await self._adapter.on_v2_progress_wait(
+                            app_label=msg.appLabel or msg.appPackage,
+                            locale=self.domain.locale,
+                        )
             await self._transition_phase(
                 SessionPhase.WAITING_FOR_USER, "download_in_progress", emit_wire=True
             )
@@ -2892,6 +3320,8 @@ class SessionController:
         force_refresh: bool = False,
         emit_screen_context_if_local: bool = False,
         resumed_after_disconnect: bool = False,
+        is_explicit_repeat: bool = False,
+        rephrase: bool = False,
     ) -> tuple[AgentGuidanceMessage | None, bool]:
         if self.privacy_active or self.latest_intent is None:
             return None, False
@@ -2902,7 +3332,14 @@ class SessionController:
         session_gen = self._session_generation
         goal_rev = self.domain.goal_rev
         req_seq = self._next_planner_request_seq()
+        self._active_turn_seq = req_seq
         t0 = time.perf_counter()
+        if self._obs_received_mono > 0.0:
+            self.latency_tracker.record(
+                "obs_to_plan_ms",
+                max(0.0, (time.monotonic() - self._obs_received_mono) * 1000.0),
+            )
+        prev_guidance_at_entry = self._last_v2_guidance
         runtime = self._ensure_generic_runtime()
         guidance_msg: AgentGuidanceMessage | None = None
         completed_msg: TaskCompletedMessage | None = None
@@ -3088,17 +3525,24 @@ class SessionController:
                 and self._adapter.mode == "gemini_live"
                 and hasattr(self._adapter, "on_v2_guidance")
             ):
-                sig = inspect.signature(self._adapter.on_v2_guidance)
-                if "completed" in sig.parameters:
-                    await self._adapter.on_v2_guidance(
-                        guidance_msg, self.domain.locale, completed=True
-                    )
-                else:
-                    await self._adapter.on_v2_guidance(
-                        guidance_msg, self.domain.locale
-                    )
+                comp_req = self.build_narration_request(
+                    text=guidance_msg.spokenInstruction,
+                    category=NarrationCategory.VERIFIED_COMPLETION,
+                    expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                    priority=NarrationPriority.HIGH,
+                    screen_revision=obs.screenVersion,
+                )
+                await self._call_adapter_v2_guidance(
+                    guidance_msg,
+                    completed=True,
+                    narration_req=comp_req,
+                )
             self._last_completed_goal_rev = self.domain.goal_rev
             self._last_guide_target_sig = None
+            self._auto_initial_ack_sent_goal_rev = -1
+            self._guide_inactivity_fired_screen_ver = -1
+            self._cancel_guide_inactivity_checkin()
+            self.deduplicator.reset_for_goal()
             self.latest_intent = None
             self._v2_completed_once = True
             self._auto_action_count = 0
@@ -3232,6 +3676,37 @@ class SessionController:
             ):
                 await self._adapter.on_v2_screen_context(obs)
             if self.execution_mode == "auto":
+                is_first_auto = (
+                    self._auto_initial_ack_sent_goal_rev != self.domain.goal_rev
+                )
+                ack_cat = self.narration.classify_auto_step(
+                    "tap", is_first_step_for_goal=is_first_auto
+                )
+                if (
+                    ack_cat == NarrationCategory.INITIAL_ACK
+                    and not suppress_live_prompt
+                    and self._adapter is not None
+                    and self._adapter.mode == "gemini_live"
+                    and hasattr(self._adapter, "on_v2_guidance")
+                ):
+                    self._auto_initial_ack_sent_goal_rev = self.domain.goal_rev
+                    ack_req = self.build_narration_request(
+                        text=f"Starting {guidance_msg.cueLabel or 'that'} now.",
+                        category=NarrationCategory.INITIAL_ACK,
+                        expiry_policy=ExpiryPolicy.ON_ACTION_COMPLETE,
+                        priority=NarrationPriority.LOW,
+                        screen_revision=obs.screenVersion,
+                        expected_task_state="auto",
+                    )
+                    ack_guidance = guidance_msg.model_copy(
+                        update={"spokenInstruction": ack_req.text}
+                    )
+                    await self._call_adapter_v2_guidance(
+                        ack_guidance,
+                        completed=False,
+                        auto_executed=False,
+                        narration_req=ack_req,
+                    )
                 action_outcome = await self.request_v2_action(
                     action="tap",
                     target_element_id=guidance_msg.targetElementId,
@@ -3240,51 +3715,43 @@ class SessionController:
                     cue_label=(guidance_msg.cueLabel or "Tapping")[:64],
                     source_obs=obs,
                 )
-                updated_spoken = (
-                    f"Tapping {guidance_msg.cueLabel or 'that option'} for you."
-                    if action_outcome.executed
-                    else guidance_msg.spokenInstruction
-                )
                 guidance_msg = guidance_msg.model_copy(
                     update={
                         "highlightRendered": action_outcome.executed,
-                        "spokenInstruction": updated_spoken[:400],
+                        "spokenInstruction": (
+                            f"Tapping {guidance_msg.cueLabel or 'that option'} for you."
+                            if action_outcome.executed
+                            else f"Could not tap {guidance_msg.cueLabel or 'that option'}."
+                        )[:400],
                     }
                 )
                 self._last_v2_guidance = guidance_msg
                 await self._emit(guidance_msg)
-                spoken_key = (
-                    obs.appPackage,
-                    guidance_msg.targetElementId,
-                    guidance_msg.recommendedAction,
-                    guidance_msg.spokenInstruction,
-                )
-                now_mono = time.monotonic()
-                is_dup_auto_speech = (
-                    not force_refresh
-                    and self._last_spoken_v2_key == spoken_key
-                    and (now_mono - self._last_spoken_v2_at) < 8.0
-                )
+                # Never narrate routine Auto actions after execution; only notify on failure.
                 if (
-                    not is_dup_auto_speech
+                    not action_outcome.executed
                     and not suppress_live_prompt
                     and self._adapter is not None
                     and self._adapter.mode == "gemini_live"
                     and hasattr(self._adapter, "on_v2_guidance")
                 ):
-                    self._last_spoken_v2_key = spoken_key
-                    self._last_spoken_v2_at = now_mono
-                    sig = inspect.signature(self._adapter.on_v2_guidance)
-                    extra_kw: dict[str, object] = {}
-                    if "completed" in sig.parameters:
-                        extra_kw["completed"] = False
-                    if "auto_executed" in sig.parameters:
-                        extra_kw["auto_executed"] = action_outcome.executed
-                    await self._adapter.on_v2_guidance(
-                        guidance_msg, self.domain.locale, **extra_kw
+                    err_req = self.build_narration_request(
+                        text=guidance_msg.spokenInstruction,
+                        category=NarrationCategory.ERROR_RECOVERY,
+                        expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                        priority=NarrationPriority.HIGH,
+                        screen_revision=obs.screenVersion,
+                    )
+                    await self._call_adapter_v2_guidance(
+                        guidance_msg,
+                        completed=False,
+                        auto_executed=False,
+                        narration_req=err_req,
                     )
                 await self._transition_phase(
-                    SessionPhase.SPEAKING, "guidance_emitted", emit_wire=True
+                    SessionPhase.SPEAKING if not action_outcome.executed else SessionPhase.PROCESSING,
+                    "guidance_emitted",
+                    emit_wire=True,
                 )
                 await self._transition_phase(
                     SessionPhase.WAITING_FOR_USER, "awaiting_user_action", emit_wire=True
@@ -3365,7 +3832,41 @@ class SessionController:
                 "no_target", obs.screenVersion, guidance_msg.guidanceRev
             )
 
-        await self._emit(guidance_msg)
+        guide_cat = (
+            NarrationCategory.CLARIFICATION
+            if guidance_msg.clarificationNeeded
+            else (
+                NarrationCategory.SAFETY_WARNING
+                if guidance_msg.safetyClassification == "caution"
+                else NarrationCategory.GUIDE_STEP
+            )
+        )
+        target_identity = (
+            f"{obs.appPackage}:{guidance_msg.targetElementId}"
+            if guidance_msg.targetElementId
+            else None
+        )
+        now_mono = time.monotonic()
+        sem_allow = self.deduplicator.should_emit(
+            guidance_msg.spokenInstruction,
+            target_identity=target_identity,
+            category=guide_cat,
+            is_explicit_repeat=(is_explicit_repeat or force_refresh),
+            now_mono=now_mono,
+        )
+        highlight_state_changed = (
+            prev_guidance_at_entry is None
+            or prev_guidance_at_entry.highlightRendered != guidance_msg.highlightRendered
+            or prev_guidance_at_entry.targetElementId != guidance_msg.targetElementId
+        )
+        is_duplicate_guidance_emit = (
+            not force_refresh
+            and not is_explicit_repeat
+            and not sem_allow
+            and not highlight_state_changed
+        )
+        if not is_duplicate_guidance_emit:
+            await self._emit(guidance_msg)
 
         if (
             guidance_msg.targetElementId is None
@@ -3403,6 +3904,19 @@ class SessionController:
                     live_kwargs["resumed_after_disconnect"] = resumed_after_disconnect
                 await self._adapter.on_v2_live_turn(**live_kwargs)
                 self._last_sent_live_context_ver = obs.screenVersion
+            if not is_duplicate_guidance_emit:
+                self.deduplicator.record_emitted(
+                    guidance_msg.spokenInstruction,
+                    target_identity=target_identity,
+                    category=guide_cat,
+                    pending_clarification=(
+                        guidance_msg.clarificationQuestion
+                        if guidance_msg.clarificationNeeded
+                        else None
+                    ),
+                    turn_id=str(req_seq),
+                    now_mono=now_mono,
+                )
             await self._transition_phase(
                 SessionPhase.PROCESSING, "awaiting_live_model", emit_wire=True
             )
@@ -3417,12 +3931,29 @@ class SessionController:
         now_mono = time.monotonic()
         is_duplicate_speech = (
             not force_refresh
+            and not is_explicit_repeat
             and self._last_spoken_v2_key == spoken_key
             and (now_mono - self._last_spoken_v2_at) < 8.0
         )
-        if not is_duplicate_speech:
+        turn_key = (goal_rev, obs.screenVersion, req_seq)
+        owner_ok = True
+        if not is_explicit_repeat and not force_refresh:
+            owner_ok = self.turn_guard.claim_turn(turn_key, "deterministic")
+        if not is_duplicate_speech and sem_allow and owner_ok:
             self._last_spoken_v2_key = spoken_key
             self._last_spoken_v2_at = now_mono
+            self.deduplicator.record_emitted(
+                guidance_msg.spokenInstruction,
+                target_identity=target_identity,
+                category=guide_cat,
+                pending_clarification=(
+                    guidance_msg.clarificationQuestion
+                    if guidance_msg.clarificationNeeded
+                    else None
+                ),
+                turn_id=str(req_seq),
+                now_mono=now_mono,
+            )
             if suppress_live_prompt or not wants_highlight:
                 await self._sync_live_screen_context(obs)
             if (
@@ -3431,17 +3962,29 @@ class SessionController:
                 and self._adapter.mode == "gemini_live"
                 and hasattr(self._adapter, "on_v2_guidance")
             ):
-                sig = inspect.signature(self._adapter.on_v2_guidance)
-                if "completed" in sig.parameters:
-                    await self._adapter.on_v2_guidance(
-                        guidance_msg, self.domain.locale, completed=False
-                    )
-                else:
-                    await self._adapter.on_v2_guidance(
-                        guidance_msg, self.domain.locale
-                    )
+                guide_req = self.build_narration_request(
+                    text=guidance_msg.spokenInstruction,
+                    category=guide_cat,
+                    expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                    priority=(
+                        NarrationPriority.HIGH
+                        if (is_explicit_repeat or guide_cat == NarrationCategory.SAFETY_WARNING)
+                        else NarrationPriority.NORMAL
+                    ),
+                    screen_revision=obs.screenVersion,
+                    is_explicit_repeat=is_explicit_repeat,
+                )
+                await self._call_adapter_v2_guidance(
+                    guidance_msg,
+                    completed=False,
+                    narration_req=guide_req,
+                    rephrase=rephrase,
+                )
         else:
             await self._sync_live_screen_context(obs)
+
+        if self.execution_mode == "guide" and self.latest_intent is not None:
+            self._schedule_guide_inactivity_checkin(obs, guidance_msg)
 
         await self._transition_phase(
             SessionPhase.SPEAKING, "guidance_emitted", emit_wire=True
@@ -3458,6 +4001,11 @@ class SessionController:
         completed: bool = False,
         auto_executed: bool = False,
         force: bool = False,
+        category: NarrationCategory | None = None,
+        expiry_policy: ExpiryPolicy | None = None,
+        priority: NarrationPriority = NarrationPriority.NORMAL,
+        action_id: str | None = None,
+        narration_req: NarrationRequest | None = None,
     ) -> None:
         if (
             self._adapter is None
@@ -3465,18 +4013,44 @@ class SessionController:
             or not hasattr(self._adapter, "on_v2_guidance")
         ):
             return
+        resolved_cat = category or (
+            NarrationCategory.VERIFIED_COMPLETION
+            if completed
+            else NarrationCategory.PROGRESS_UPDATE
+        )
+        resolved_policy = expiry_policy or (
+            ExpiryPolicy.ON_GOAL_CHANGE
+            if completed
+            else (
+                ExpiryPolicy.ON_ACTION_COMPLETE
+                if action_id is not None
+                else ExpiryPolicy.ON_SCREEN_CHANGE
+            )
+        )
+        req = narration_req or self.build_narration_request(
+            text=guidance_msg.spokenInstruction,
+            category=resolved_cat,
+            expiry_policy=resolved_policy,
+            priority=NarrationPriority.HIGH if completed else priority,
+            action_id=action_id,
+            screen_revision=guidance_msg.screenVersion,
+            expected_task_state="auto",
+        )
+        relevant, _reason = self.narration.is_still_relevant(
+            req, self.get_narration_live_state()
+        )
+        if not relevant:
+            self.narration.record_cancelled(1)
+            return
         now = time.monotonic()
         if not force and not completed and (now - self._last_auto_narration_at) < 1.2:
             return
         self._last_auto_narration_at = now
-        sig = inspect.signature(self._adapter.on_v2_guidance)
-        extra_kw: dict[str, object] = {}
-        if "completed" in sig.parameters:
-            extra_kw["completed"] = completed
-        if "auto_executed" in sig.parameters:
-            extra_kw["auto_executed"] = auto_executed
-        await self._adapter.on_v2_guidance(
-            guidance_msg, self.domain.locale, **extra_kw
+        await self._call_adapter_v2_guidance(
+            guidance_msg,
+            completed=completed,
+            auto_executed=auto_executed,
+            narration_req=req,
         )
 
     async def _run_structured_auto_step(
@@ -3555,6 +4129,10 @@ class SessionController:
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
         self._diag_last_planner_latency_ms = latency_ms
+        self.latency_tracker.record("planner_inference_ms", latency_ms)
+        self.turn_guard.claim_turn(
+            (goal_rev, obs.screenVersion, req_seq), "auto_planner"
+        )
         logger.info(
             "session=%s auto_plan ver=%d action=%s target=%s done=%d rem=%d ms=%.0f",
             self.session_id,
@@ -3620,7 +4198,13 @@ class SessionController:
                 )
                 self._last_v2_guidance = msg
                 await self._emit(msg)
-                await self._narrate_auto_step(msg, force=True)
+                await self._narrate_auto_step(
+                    msg,
+                    force=True,
+                    category=NarrationCategory.CLARIFICATION,
+                    expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                    priority=NarrationPriority.HIGH,
+                )
                 await self._transition_phase(
                     SessionPhase.WAITING_FOR_USER, "awaiting_user_action", emit_wire=True
                 )
@@ -3635,7 +4219,14 @@ class SessionController:
                 suggested_next_step=plan.suggested_next_step,
                 offer_prompt=plan.offer_prompt,
             )
-            await self._narrate_auto_step(msg, completed=True, force=True)
+            await self._narrate_auto_step(
+                msg,
+                completed=True,
+                force=True,
+                category=NarrationCategory.VERIFIED_COMPLETION,
+                expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                priority=NarrationPriority.HIGH,
+            )
             await self._transition_phase(
                 SessionPhase.CONNECTED, "task_completed", emit_wire=True
             )
@@ -3654,7 +4245,26 @@ class SessionController:
             )
             self._last_v2_guidance = msg
             await self._emit(msg)
-            await self._narrate_auto_step(msg, force=True)
+            wait_cat = (
+                NarrationCategory.CLARIFICATION
+                if plan.action == "clarify"
+                else NarrationCategory.PROGRESS_UPDATE
+            )
+            await self._narrate_auto_step(
+                msg,
+                force=(plan.action == "clarify"),
+                category=wait_cat,
+                expiry_policy=(
+                    ExpiryPolicy.ON_GOAL_CHANGE
+                    if plan.action == "clarify"
+                    else ExpiryPolicy.ON_SCREEN_CHANGE
+                ),
+                priority=(
+                    NarrationPriority.HIGH
+                    if plan.action == "clarify"
+                    else NarrationPriority.LOW
+                ),
+            )
             await self._transition_phase(
                 SessionPhase.WAITING_FOR_USER, "awaiting_user_action", emit_wire=True
             )
@@ -3685,7 +4295,13 @@ class SessionController:
                 )
                 self._last_v2_guidance = msg
                 await self._emit(msg)
-                await self._narrate_auto_step(msg, force=True)
+                await self._narrate_auto_step(
+                    msg,
+                    force=True,
+                    category=NarrationCategory.CLARIFICATION,
+                    expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                    priority=NarrationPriority.HIGH,
+                )
                 await self._transition_phase(
                     SessionPhase.WAITING_FOR_USER, "awaiting_user_action", emit_wire=True
                 )
@@ -3718,7 +4334,13 @@ class SessionController:
                 )
                 self._last_v2_guidance = msg
                 await self._emit(msg)
-                await self._narrate_auto_step(msg, force=True)
+                await self._narrate_auto_step(
+                    msg,
+                    force=True,
+                    category=NarrationCategory.SAFETY_WARNING,
+                    expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                    priority=NarrationPriority.CRITICAL,
+                )
                 await self._transition_phase(
                     SessionPhase.WAITING_FOR_USER, "caution_confirmation_required", emit_wire=True
                 )
@@ -3753,13 +4375,57 @@ class SessionController:
             )
             self._last_v2_guidance = msg
             await self._emit(msg)
-            await self._narrate_auto_step(msg, force=True)
+            await self._narrate_auto_step(
+                msg,
+                force=True,
+                category=NarrationCategory.HUMAN_INTERVENTION,
+                expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                priority=NarrationPriority.CRITICAL,
+            )
             await self.handoff_auto_to_guide("auto_loop_stopped")
             await self._transition_phase(
                 SessionPhase.WAITING_FOR_USER, "auto_loop_stopped", emit_wire=True
             )
             return msg, False
         self._auto_loop_signatures.add(sig_key)
+
+        # Classify narration BEFORE executing the action:
+        # - Routine intermediate Auto actions return None (silent).
+        # - First step of a new Auto goal emits a brief one-time INITIAL_ACK
+        #   concurrently BEFORE awaiting request_v2_action(), never post-execution!
+        is_first_step_for_goal = (
+            self._auto_initial_ack_sent_goal_rev != self.domain.goal_rev
+        )
+        step_category = self.narration.classify_auto_step(
+            plan.action,
+            is_first_step_for_goal=is_first_step_for_goal,
+        )
+        if step_category == NarrationCategory.INITIAL_ACK:
+            self._auto_initial_ack_sent_goal_rev = self.domain.goal_rev
+            ack_text = "Sure, I'll take care of that."
+            ack_guidance = _make_guidance(
+                rec_action=plan.action,
+                spoken=ack_text,
+                target_id=plan.target_element_id,
+                highlight_rendered=False,
+            )
+            ack_req = self.build_narration_request(
+                text=ack_text,
+                category=NarrationCategory.INITIAL_ACK,
+                expiry_policy=ExpiryPolicy.ON_ACTION_COMPLETE,
+                priority=NarrationPriority.LOW,
+                screen_revision=obs.screenVersion,
+                expected_task_state="auto",
+            )
+            await self._narrate_auto_step(
+                ack_guidance,
+                auto_executed=False,
+                force=True,
+                category=NarrationCategory.INITIAL_ACK,
+                expiry_policy=ExpiryPolicy.ON_ACTION_COMPLETE,
+                priority=NarrationPriority.LOW,
+                narration_req=ack_req,
+            )
 
         outcome = await self.request_v2_action(
             action=plan.action,
@@ -3789,24 +4455,25 @@ class SessionController:
         if len(self._auto_action_history) > 12:
             self._auto_action_history = self._auto_action_history[-12:]
 
-        spoken = (
-            (narration or f"Doing {plan.cue_label}.")
-            if outcome.executed
-            else f"Could not complete {plan.cue_label}."
-        )
+        # NEVER narrate routine intermediate actions after execution!
+        spoken = "" if outcome.executed else f"Could not complete {plan.cue_label}."
         msg = _make_guidance(
             rec_action=plan.action,
-            spoken=spoken,
+            spoken=spoken or plan.cue_label,
             target_id=plan.target_element_id,
             highlight_rendered=outcome.executed,
         )
         self._last_v2_guidance = msg
         await self._emit(msg)
-        await self._narrate_auto_step(
-            msg,
-            auto_executed=outcome.executed,
-            force=(self._v2_step_count == 1 or not outcome.executed),
-        )
+        if not outcome.executed:
+            await self._narrate_auto_step(
+                msg,
+                auto_executed=False,
+                force=True,
+                category=NarrationCategory.ERROR_RECOVERY,
+                expiry_policy=ExpiryPolicy.ON_SCREEN_CHANGE,
+                priority=NarrationPriority.HIGH,
+            )
 
         # Immediate bounded replan on recoverable execution failures.
         if (
@@ -3826,7 +4493,9 @@ class SessionController:
             and not self.privacy_active
         ):
             if outcome.reason in ("element_not_found", "stale_screen_version"):
-                await asyncio.sleep(0.25)
+                await self._wait_for_fresh_observation(
+                    obs.screenVersion, timeout_s=0.22
+                )
             last_ver, retries = self._auto_failed_replans_on_ver
             curr_ver = (
                 self.latest_v2_obs.screenVersion
@@ -3855,7 +4524,13 @@ class SessionController:
                 )
                 self._last_v2_guidance = help_msg
                 await self._emit(help_msg)
-                await self._narrate_auto_step(help_msg, force=True)
+                await self._narrate_auto_step(
+                    help_msg,
+                    force=True,
+                    category=NarrationCategory.HUMAN_INTERVENTION,
+                    expiry_policy=ExpiryPolicy.ON_GOAL_CHANGE,
+                    priority=NarrationPriority.CRITICAL,
+                )
                 await self.handoff_auto_to_guide("auto_repeated_failure")
                 await self._transition_phase(
                     SessionPhase.WAITING_FOR_USER, "human_intervention_offered", emit_wire=True
@@ -3916,9 +4591,11 @@ class SessionController:
         self._highest_accepted_screen_version = 0
         self._pending_latest_obs = None
         self._obs_event.clear()
+        self._cancel_guide_inactivity_checkin()
         self._cancel_deferred_v2_obs()
         self._cancel_auto_planner_task()
         self._cancel_pending_highlights("session_closed")
+        await self._cancel_adapter_narrations("session_closed")
         if not self.state_machine.is_terminal:
             prev = self.state_machine.current_phase
             if self.state_machine.transition(

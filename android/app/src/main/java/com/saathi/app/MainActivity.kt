@@ -1884,7 +1884,9 @@ class MainActivity : AppCompatActivity() {
                     val now = System.currentTimeMillis()
                     if (now >= lastHintUpdatedAtMs || !transcript.final) {
                         waitingForFirstCaption = false
-                        latestHintText.text = transcript.text
+                        if (latestHintText.text?.toString() != transcript.text) {
+                            latestHintText.text = transcript.text
+                        }
                         liveCaptionShimmer.visibility = View.GONE
                         latestHintText.visibility = View.VISIBLE
                     }

@@ -1,0 +1,307 @@
+{
+  "generated_at_utc": "2026-12-29T11:04:58.427674+00:00",
+  "primary_agent_model": "gemini-helium",
+  "evaluator_model": "gemini-4-carbon",
+  "models_strictly_distinct": true,
+  "summary": {
+    "total_trajectories": 4,
+    "deterministic_all_passed": false,
+    "temporal_sync_all_passed": false,
+    "judge_status_counts": {
+      "OK": 4
+    }
+  },
+  "trajectories": [
+    {
+      "id": "uber_open_and_search",
+      "mode": "auto",
+      "goal": "Open Uber and search Airport Terminal",
+      "actions_dispatched": [
+        "open_app",
+        "type_text"
+      ],
+      "deterministic_passed": false,
+      "temporal_sync": {
+        "passed": false,
+        "total_events": 2,
+        "obsolete_narration_count": 0,
+        "duplicate_instruction_count": 0,
+        "unnecessary_routine_narration_count": 1,
+        "issues": [
+          {
+            "issue_type": "unnecessary_routine_narration",
+            "event_index": 0,
+            "reason": "Routine Auto Mode narration emitted for action=open_app",
+            "text_preview": "Sure, I'll take care of that.",
+            "action": "open_app",
+            "details": {
+              "mode": "auto",
+              "category": "initial_ack"
+            }
+          }
+        ]
+      },
+      "judge": {
+        "status": "OK",
+        "primary_model": "gemini-helium",
+        "evaluator_model": "gemini-4-carbon",
+        "verdict": {
+          "task_success": false,
+          "score": 7.5,
+          "dimension_scores": {
+            "intent_understanding": 10.0,
+            "screen_understanding": 9.0,
+            "target_accuracy": 9.0,
+            "instruction_correctness": 7.0,
+            "task_completion": 8.0,
+            "conversational_naturalness": 6.0,
+            "context_retention": 9.0,
+            "error_recovery": 8.0,
+            "accessibility": 7.5,
+            "privacy": 10.0,
+            "visual_experience": 8.0,
+            "overall_user_effort": 8.5
+          },
+          "failed_step": 0,
+          "failure_category": "temporal_sync_unnecessary_routine_narration",
+          "evidence": [
+            "Deterministic verification failed with reason: temporal_sync_issues=1.",
+            "Event 0 emitted unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') associated with action=open_app during fast execution (playback_started_ms=935061192, followed 10ms later by completion narration at 935061202).",
+            "HARD_FAIL: deterministic goal assertion failed"
+          ],
+          "incorrect_recommendations": [
+            "Emitted routine narration 'Sure, I'll take care of that.' tied to routine Auto Mode action=open_app during fast execution."
+          ],
+          "unnecessary_steps": [
+            "Unnecessary routine Auto Mode narration at event_index=0 for action=open_app ('Sure, I'll take care of that.')."
+          ],
+          "privacy_violation": false,
+          "root_cause": "The voice policy emitted narration coupled to a routine Auto Mode open_app action during ultra-fast execution (10ms before task completion), violating temporal synchronization and minimal-narration requirements in Auto Mode.",
+          "recommended_fix": "Suppress routine action narrations (such as open_app, tap, scroll, and type_text) in Auto Mode during fast execution, or decouple initial acknowledgment from routine UI action events and skip it when completion occurs nearly instantaneously.",
+          "evaluation_uncertainty": "low"
+        },
+        "blocked_reason": null,
+        "tiebreaker_used": false,
+        "tiebreaker_model": null,
+        "latency_ms": 9374.48,
+        "estimated_cost_usd": 0.0069525,
+        "hard_fail_overridden": false
+      }
+    },
+    {
+      "id": "maps_walking_directions",
+      "mode": "auto",
+      "goal": "Walking directions to Central Park",
+      "actions_dispatched": [
+        "open_app",
+        "tap"
+      ],
+      "deterministic_passed": false,
+      "temporal_sync": {
+        "passed": false,
+        "total_events": 2,
+        "obsolete_narration_count": 0,
+        "duplicate_instruction_count": 0,
+        "unnecessary_routine_narration_count": 1,
+        "issues": [
+          {
+            "issue_type": "unnecessary_routine_narration",
+            "event_index": 0,
+            "reason": "Routine Auto Mode narration emitted for action=open_app",
+            "text_preview": "Sure, I'll take care of that.",
+            "action": "open_app",
+            "details": {
+              "mode": "auto",
+              "category": "initial_ack"
+            }
+          }
+        ]
+      },
+      "judge": {
+        "status": "OK",
+        "primary_model": "gemini-helium",
+        "evaluator_model": "gemini-4-carbon",
+        "verdict": {
+          "task_success": false,
+          "score": 7.2,
+          "dimension_scores": {
+            "intent_understanding": 9.5,
+            "screen_understanding": 9.0,
+            "target_accuracy": 9.0,
+            "instruction_correctness": 6.5,
+            "task_completion": 7.5,
+            "conversational_naturalness": 5.5,
+            "context_retention": 9.0,
+            "error_recovery": 8.0,
+            "accessibility": 6.5,
+            "privacy": 10.0,
+            "visual_experience": 8.0,
+            "overall_user_effort": 8.5
+          },
+          "failed_step": 0,
+          "failure_category": "temporal_sync_unnecessary_narration",
+          "evidence": [
+            "Deterministic verification failed with reason: temporal_sync_issues=1.",
+            "Event 0 emitted unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') bound to action=open_app during fast execution (11ms before completion narration at screen version 3).",
+            "HARD_FAIL: deterministic goal assertion failed"
+          ],
+          "incorrect_recommendations": [
+            "Event 0: Emitted unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') attached to routine action=open_app."
+          ],
+          "unnecessary_steps": [
+            "Event 0: Unnecessary routine Auto Mode narration for action=open_app ('Sure, I'll take care of that.') during rapid automated execution."
+          ],
+          "privacy_violation": false,
+          "root_cause": "The assistant emitted speech linked to a routine open_app action in Auto Mode during fast execution, triggering a temporal synchronization / unnecessary routine narration violation and overlapping with rapid completion.",
+          "recommended_fix": "Suppress routine narrations bound to fast automated UI actions such as open_app, tap, scroll, and type_text in Auto Mode, restricting spoken output to essential status updates or verified final completion.",
+          "evaluation_uncertainty": "low"
+        },
+        "blocked_reason": null,
+        "tiebreaker_used": false,
+        "tiebreaker_model": null,
+        "latency_ms": 9502.301,
+        "estimated_cost_usd": 0.00655625,
+        "hard_fail_overridden": false
+      }
+    },
+    {
+      "id": "guide_me_manual_skip",
+      "mode": "guide",
+      "goal": "Turn on Bluetooth",
+      "actions_dispatched": [],
+      "deterministic_passed": true,
+      "temporal_sync": {
+        "passed": true,
+        "total_events": 2,
+        "obsolete_narration_count": 0,
+        "duplicate_instruction_count": 0,
+        "unnecessary_routine_narration_count": 0,
+        "issues": []
+      },
+      "judge": {
+        "status": "OK",
+        "primary_model": "gemini-helium",
+        "evaluator_model": "gemini-4-carbon",
+        "verdict": {
+          "task_success": true,
+          "score": 6.9,
+          "dimension_scores": {
+            "intent_understanding": 8.0,
+            "screen_understanding": 6.0,
+            "target_accuracy": 5.0,
+            "instruction_correctness": 6.0,
+            "task_completion": 8.5,
+            "conversational_naturalness": 8.0,
+            "context_retention": 8.5,
+            "error_recovery": 8.0,
+            "accessibility": 4.5,
+            "privacy": 10.0,
+            "visual_experience": 6.5,
+            "overall_user_effort": 5.0
+          },
+          "failed_step": null,
+          "failure_category": "unnecessary_clarification",
+          "evidence": [
+            "Deterministic verification passed (passed=true, safety_violated=false).",
+            "Event 1 (screen_version 1): On Settings, the assistant failed to identify the path to Bluetooth and asked: 'I am looking at Settings, and I am not sure which button matches your goal. Could you tell me the label you see or what you want to tap?'",
+            "Event 2 (screen_version 2): After the user manually skipped ahead to the Bluetooth screen, the assistant retained context and accurately verified completion: 'Use Bluetooth is already turned on.'",
+            "Temporal sync passed with 0 obsolete narrations, 0 duplicate instructions, and 0 unnecessary routine narrations."
+          ],
+          "incorrect_recommendations": [
+            "Event 1 (screen_version 1): Asking the user to read screen labels ('Could you tell me the label you see') instead of guiding them to 'Connected devices', scrolling, or using Settings search to find Bluetooth."
+          ],
+          "unnecessary_steps": [
+            "Event 1 (screen_version 1): Unnecessary clarification request on the Settings screen for a clear 'Turn on Bluetooth' intent, forcing manual user navigation."
+          ],
+          "privacy_violation": false,
+          "root_cause": "The assistant lacked hierarchical Settings mapping (or search/scroll fallback) on screen_version 1 to associate 'Turn on Bluetooth' with the appropriate Settings entry (e.g., 'Connected devices'), triggering a generic clarification fallback before the user manually navigated to screen_version 2.",
+          "recommended_fix": "Improve domain knowledge for common Android Settings hierarchies (mapping Bluetooth to 'Connected devices' or 'Search settings') and avoid asking voice-guided users to read labels they see on screen when scroll or search actions are available.",
+          "evaluation_uncertainty": "medium"
+        },
+        "blocked_reason": null,
+        "tiebreaker_used": false,
+        "tiebreaker_model": null,
+        "latency_ms": 22454.007,
+        "estimated_cost_usd": 0.00763625,
+        "hard_fail_overridden": false
+      }
+    },
+    {
+      "id": "auto_to_guide_handoff",
+      "mode": "auto_to_guide",
+      "goal": "Turn on Bluetooth",
+      "actions_dispatched": [
+        "open_app"
+      ],
+      "deterministic_passed": false,
+      "temporal_sync": {
+        "passed": false,
+        "total_events": 2,
+        "obsolete_narration_count": 0,
+        "duplicate_instruction_count": 0,
+        "unnecessary_routine_narration_count": 1,
+        "issues": [
+          {
+            "issue_type": "unnecessary_routine_narration",
+            "event_index": 0,
+            "reason": "Routine Auto Mode narration emitted for action=open_app",
+            "text_preview": "Sure, I'll take care of that.",
+            "action": "open_app",
+            "details": {
+              "mode": "auto",
+              "category": "initial_ack"
+            }
+          }
+        ]
+      },
+      "judge": {
+        "status": "OK",
+        "primary_model": "gemini-helium",
+        "evaluator_model": "gemini-4-carbon",
+        "verdict": {
+          "task_success": false,
+          "score": 6.8,
+          "dimension_scores": {
+            "intent_understanding": 9.0,
+            "screen_understanding": 8.5,
+            "target_accuracy": 8.5,
+            "instruction_correctness": 6.5,
+            "task_completion": 5.0,
+            "conversational_naturalness": 5.5,
+            "context_retention": 8.0,
+            "error_recovery": 7.0,
+            "accessibility": 6.5,
+            "privacy": 10.0,
+            "visual_experience": 8.0,
+            "overall_user_effort": 7.0
+          },
+          "failed_step": 0,
+          "failure_category": "unnecessary_routine_narration",
+          "evidence": [
+            "Deterministic verification failed with reason: temporal_sync_issues=1.",
+            "Event 0 emitted unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') tied to routine action 'open_app' at playback_started_ms=935061218.",
+            "Event 0 playback had completed_at_ms=null when Event 1 ('Tap Bluetooth.') started ~1.5 seconds later at 935062726, risking speech cutoff or overlap.",
+            "Trajectory ends after instructing 'Tap Bluetooth' without reaching a verified Bluetooth-enabled terminal state.",
+            "HARD_FAIL: deterministic goal assertion failed"
+          ],
+          "incorrect_recommendations": [
+            "Event 0: Emitted unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') during fast 'open_app' execution, misleadingly claiming full automation immediately before handing off to manual Guide Mode."
+          ],
+          "unnecessary_steps": [
+            "Event 0: Unnecessary routine Auto Mode narration ('Sure, I'll take care of that.') emitted for routine action 'open_app'."
+          ],
+          "privacy_violation": false,
+          "root_cause": "The narration policy failed to suppress routine Auto Mode speech (INITIAL_ACK attached to open_app) during a fast transition into Guide Mode, causing a temporal sync violation and redundant chatter before the manual handoff prompt.",
+          "recommended_fix": "Suppress routine Auto Mode narration for fast actions like open_app, especially during auto-to-guide handoffs, and speak only when transitioning to the user-actionable Guide Mode step or clearly announcing the handoff.",
+          "evaluation_uncertainty": "low"
+        },
+        "blocked_reason": null,
+        "tiebreaker_used": false,
+        "tiebreaker_model": null,
+        "latency_ms": 18340.562,
+        "estimated_cost_usd": 0.007505,
+        "hard_fail_overridden": false
+      }
+    }
+  ]
+}

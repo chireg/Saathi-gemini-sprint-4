@@ -57,6 +57,10 @@ import {
   type SessionStatus,
 } from "./protocol";
 import {
+  TranscriptStreamMerger,
+  shouldInterruptAudioForClearReason,
+} from "./transcriptMerger";
+import {
   DEFAULT_RECONNECT_DELAYS_MS,
   WsLifecycleController,
   type ReconnectingState,
@@ -168,6 +172,7 @@ export const App: React.FC = () => {
   const authTokenRef = useRef<string | null>(null);
   const wsLifecycleRef = useRef<WsLifecycleController | null>(null);
   const pipelineRef = useRef<SaathiAudioPipeline | null>(null);
+  const assistantTranscriptMergerRef = useRef(new TranscriptStreamMerger());
   const lastFingerprintRef = useRef<string>("");
   const controlsTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -458,6 +463,8 @@ export const App: React.FC = () => {
 
       switch (msg.type) {
         case "session_ready": {
+          pipelineRef.current?.guard.interrupt();
+          assistantTranscriptMergerRef.current.reset();
           wsLifecycleRef.current?.markSessionReady();
           reconnectAttemptRef.current = 0;
           setIsConnecting(false);
@@ -495,6 +502,9 @@ export const App: React.FC = () => {
           break;
         }
         case "session_state": {
+          if (msg.reason === "handoff_to_guide" || msg.reason === "mode_switch") {
+            pipelineRef.current?.guard.interrupt();
+          }
           pipelineRef.current?.guard.syncServerGen(msg.playbackGen);
           if (msg.phase === "PRIVACY_RESTRICTED") {
             setPrivacyActive(true);
@@ -568,12 +578,18 @@ export const App: React.FC = () => {
             guidanceRevRef.current = next;
             return next;
           });
+          if (shouldInterruptAudioForClearReason(msg.reason)) {
+            pipelineRef.current?.guard.interrupt();
+          }
           pipelineRef.current?.guard.syncServerGen(msg.playbackGen);
           break;
         }
         case "transcript": {
-          if (msg.role === "assistant" && msg.text.trim() !== "") {
-            setCaptionText(msg.text);
+          if (msg.role === "assistant") {
+            const merged = assistantTranscriptMergerRef.current.ingest(msg.text, msg.final);
+            if (merged.changed && merged.text.trim() !== "") {
+              setCaptionText(merged.text);
+            }
           }
           break;
         }
@@ -701,6 +717,7 @@ export const App: React.FC = () => {
     setHighlight(null);
     setV2Guidance(null);
     setPrivacyActive(false);
+    assistantTranscriptMergerRef.current.reset();
     pipelineRef.current?.stop();
     sendJson({ type: "stop", reason: "user_stop" });
     wsLifecycleRef.current?.stop();

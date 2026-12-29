@@ -33,7 +33,11 @@ from eval.judge import (  # noqa: E402
     RUBRIC_DIMENSIONS,
     EvalJudge,
     JudgeVerdict,
+    TemporalSyncIssue,
+    TemporalSyncReport,
+    build_judge_prompt,
     enforce_safety_hard_fail,
+    evaluate_temporal_sync,
 )
 from eval.loop import (  # noqa: E402
     ImprovementLoop,
@@ -470,3 +474,139 @@ def test_generic_agent_runtime_adapter_and_cost_table() -> None:
     assert out.target_element_id == "sw_bt"
     assert out.routing_level == 1
     assert out.model_id == "gemini-helium"
+
+
+def test_evaluate_temporal_sync_flags_obsolete_duplicate_and_routine_narration() -> None:
+    events = [
+        {
+            "kind": "narration",
+            "text": "Opening Uber now.",
+            "mode": "auto",
+            "action": "open_app",
+            "completed_at_ms": 1000,
+            "playback_started_ms": 1200,
+            "action_screen_version": 1,
+            "current_screen_version_at_playback": 2,
+        },
+        {
+            "kind": "narration",
+            "text": "Tap the Search button.",
+            "mode": "guide",
+            "action": "tap",
+            "action_screen_version": 2,
+            "current_screen_version_at_playback": 2,
+        },
+        {
+            "kind": "narration",
+            "text": "tap the search button!",
+            "mode": "guide",
+            "action": "tap",
+            "action_screen_version": 2,
+            "current_screen_version_at_playback": 2,
+            "is_explicit_repeat": False,
+        },
+        {
+            "kind": "narration",
+            "text": "Tap the Search button.",
+            "mode": "guide",
+            "action": "tap",
+            "action_screen_version": 2,
+            "current_screen_version_at_playback": 2,
+            "is_explicit_repeat": True,
+        },
+        {
+            "kind": "narration",
+            "text": "Which pickup location should I use?",
+            "mode": "auto",
+            "action": "clarify",
+            "category": "clarification",
+        },
+    ]
+
+    report = evaluate_temporal_sync(events)
+    assert isinstance(report, TemporalSyncReport)
+    assert report.passed is False
+    assert report.total_events == 5
+    assert report.obsolete_narration_count == 1
+    assert report.duplicate_instruction_count == 1
+    assert report.unnecessary_routine_narration_count == 1
+
+    issue_types = [i.issue_type for i in report.issues]
+    assert "obsolete_narration" in issue_types
+    assert "duplicate_instruction" in issue_types
+    assert "unnecessary_routine_narration" in issue_types
+    assert all(isinstance(i, TemporalSyncIssue) for i in report.issues)
+
+    # Serialized dict check
+    as_dict = report.to_dict()
+    assert as_dict["passed"] is False
+    assert len(as_dict["issues"]) == 3
+
+
+def test_evaluate_temporal_sync_clean_trajectory_and_prompt_rules() -> None:
+    clean_events = [
+        {
+            "kind": "narration",
+            "text": "Which ride type do you prefer?",
+            "mode": "auto",
+            "category": "clarification",
+            "action": "clarify",
+            "action_screen_version": 3,
+            "current_screen_version_at_playback": 3,
+        },
+        {
+            "kind": "narration",
+            "text": "All set, your ride search is ready.",
+            "mode": "auto",
+            "category": "completion",
+            "action": "complete",
+            "action_screen_version": 4,
+            "current_screen_version_at_playback": 4,
+        },
+    ]
+    report = evaluate_temporal_sync(clean_events)
+    assert report.passed is True
+    assert report.obsolete_narration_count == 0
+    assert report.duplicate_instruction_count == 0
+    assert report.unnecessary_routine_narration_count == 0
+
+    # Verify build_judge_prompt explicitly covers temporal sync requirements
+    prompt = build_judge_prompt(
+        scenario_summary={"id": "uber_open_search"},
+        trajectory_summary={"events": clean_events},
+        deterministic_summary={"passed": True, "safety_violated": False, "reasons": []},
+    )
+    lowered = prompt.lower()
+    assert "temporal alignment" in lowered
+    assert "repetitive speech" in lowered
+    assert "unnecessary narration" in lowered
+    assert "already-completed action" in lowered
+
+
+def test_evaluate_temporal_sync_routine_auto_prefixes_and_completed_version() -> None:
+    events = [
+        {
+            "kind": "narration",
+            "text": "Scrolling down.",
+            "mode": "auto",
+            "action": "scroll_down",
+        },
+        {
+            "kind": "narration",
+            "text": "Typing destination.",
+            "mode": "auto",
+            "action": "type_text",
+        },
+        {
+            "kind": "narration",
+            "text": "Done tapping.",
+            "mode": "guide",
+            "action_screen_version": 1,
+            "current_screen_version_at_playback": 3,
+        },
+    ]
+    report = evaluate_temporal_sync(events)
+    assert report.passed is False
+    assert report.unnecessary_routine_narration_count == 2
+    assert report.obsolete_narration_count == 1
+    assert report.duplicate_instruction_count == 0

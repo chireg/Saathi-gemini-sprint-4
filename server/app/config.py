@@ -91,6 +91,7 @@ class Settings(BaseSettings):
     max_json_bytes: int = Field(default=32_768, ge=1024, le=131_072)
     max_audio_bytes: int = Field(default=65_536, ge=1024, le=262_144)
     highlight_timeout_seconds: float = Field(default=1.5, ge=0.05, le=10.0)
+    guide_inactivity_seconds: float = Field(default=18.0, ge=0.05, le=120.0)
     queue_maxsize: int = Field(default=64, ge=4, le=1024)
     audio_queue_maxsize: int = Field(default=32, ge=4, le=256)
     host: str = Field(default="0.0.0.0")

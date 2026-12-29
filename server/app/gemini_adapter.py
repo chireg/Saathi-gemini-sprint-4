@@ -25,16 +25,63 @@ from app.languages import (
     render_template,
     resolve_locale,
 )
+from app.narration import (
+    NarrationCategory,
+    NarrationPriority,
+    NarrationRequest,
+    PRESERVED_ON_SCREEN_CHANGE_CATEGORIES,
+    REPLACEABLE_CATEGORIES,
+    TranscriptStreamMerger,
+)
 from app.protocol import (
     CANONICAL_DAYS,
     ControlsMessage,
     DayCode,
+    ExecutionModeMessage,
     GoalSpec,
     HintStatus,
     LanguageSource,
     SessionMode,
     WEEKDAYS,
     normalize_days,
+)
+
+
+class _QueuedTextItem(tuple):
+    """2-tuple `(prompt_text, turn_complete)` carrying optional `NarrationRequest` metadata.
+
+    Subclasses `tuple` so existing callers unpacking `text, turn_complete = q.get_nowait()`
+    continue to work while real-time sync gates inspect `.narration_req`.
+    """
+
+    narration_req: NarrationRequest | None
+
+    def __new__(
+        cls,
+        prompt_text: str,
+        turn_complete: bool,
+        narration_req: NarrationRequest | None = None,
+    ) -> _QueuedTextItem:
+        self = super().__new__(cls, (prompt_text, turn_complete))
+        self.narration_req = narration_req
+        return self
+
+    @property
+    def prompt_text(self) -> str:
+        return self[0]
+
+    @property
+    def turn_complete(self) -> bool:
+        return self[1]
+
+
+_CANCELABLE_UNSTRUCTURED_PREFIXES: tuple[str, ...] = (
+    "[VERIFIED_GUIDANCE_V2]",
+    "[LIVE_STEP_REQUEST]",
+    "[PROGRESS_WAIT",
+    "[INACTIVITY_CHECKIN",
+    "[INITIAL_ACK",
+    "[EXPLICIT_REPEAT",
 )
 
 
@@ -492,8 +539,19 @@ class LiveAgentAdapter(abc.ABC):
         *,
         completed: bool = False,
         auto_executed: bool = False,
+        narration_req: NarrationRequest | None = None,
+        rephrase: bool = False,
     ) -> None:
-        _ = (guidance, locale, completed, auto_executed)
+        _ = (guidance, locale, completed, auto_executed, narration_req, rephrase)
+
+    def cancel_narrations(
+        self,
+        reason: str,
+        *,
+        preserve_categories: frozenset[NarrationCategory] | None = None,
+    ) -> int:
+        _ = (reason, preserve_categories)
+        return 0
 
     async def on_execution_mode_changed(
         self,
@@ -1285,7 +1343,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue(
             maxsize=audio_queue_maxsize
         )
-        self._text_queue: asyncio.Queue[tuple[str, bool]] = asyncio.Queue(
+        self._text_queue: asyncio.Queue[_QueuedTextItem] = asyncio.Queue(
             maxsize=event_queue_maxsize
         )
         self._resumption_handle: str | None = None
@@ -1297,6 +1355,13 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._last_rendered_highlight: tuple[int, int, str] | None = None
         self._model_speaking: bool = False
         self._pending_v2_guidance: str | None = None
+        self._pending_v2_guidance_req: NarrationRequest | None = None
+        self._active_turn_narration_req: NarrationRequest | None = None
+        self._active_turn_playback_gen: int | None = None
+        self._active_turn_cancelled: bool = False
+        self._first_audio_recorded_for_req: str | None = None
+        self._user_transcript_merger = TranscriptStreamMerger()
+        self._assistant_transcript_merger = TranscriptStreamMerger()
         self._turn_started_model_reply: bool = False
         self._turn_had_action_tool: bool = False
         self._turn_completed_task: bool = False
@@ -1501,9 +1566,33 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         from google.genai import types
 
         while not self._stop_event.is_set():
-            text_msg, turn_complete = await self._text_queue.get()
+            item = await self._text_queue.get()
+            text_msg, turn_complete = item[0], item[1]
+            req = getattr(item, "narration_req", None)
             if self._paused:
+                if req is not None:
+                    self._record_cancelled(1)
                 continue
+            # Gate 2: pre-dispatch relevance check before sending to Gemini Live.
+            relevant, reason = self._is_narration_relevant(req)
+            if not relevant:
+                logger.info(
+                    "narration_dropped_pre_send id=%s reason=%s",
+                    req.narration_id if req is not None else "none",
+                    reason,
+                )
+                self._record_cancelled(1)
+                continue
+            if turn_complete:
+                self._active_turn_narration_req = req
+                self._active_turn_cancelled = False
+                if req is not None:
+                    self._active_turn_playback_gen = req.playback_generation
+                elif self._hooks is not None:
+                    self._active_turn_playback_gen = self._hooks.get_playback_gen()
+                else:
+                    self._active_turn_playback_gen = 0
+                self._first_audio_recorded_for_req = None
             await live_session.send_client_content(  # type: ignore[attr-defined]
                 turns=types.Content(
                     role="user", parts=[types.Part(text=text_msg)]
@@ -1513,20 +1602,11 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
     @staticmethod
     def _join_transcript_chunks(chunks: list[str]) -> str:
-        parts: list[str] = []
+        merger = TranscriptStreamMerger()
         for raw in chunks:
-            if not raw:
-                continue
-            if (
-                parts
-                and not parts[-1][-1].isspace()
-                and not raw[0].isspace()
-                and raw[0] not in ".,!?;:)'\"।?"
-                and parts[-1][-1] not in "('\"-"
-            ):
-                parts.append(" ")
-            parts.append(raw)
-        return re.sub(r"\s+", " ", "".join(parts)).strip()
+            if raw:
+                merger.ingest(str(raw), final=False)
+        return merger.current_text()
 
     async def _flush_user_transcript(
         self,
@@ -1557,6 +1637,18 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         is_show_me = bool(
             re.search(r"\b(show\s+me\s+instead|guide\s+me\s+instead|just\s+show\s+me)\b", low_u)
         )
+        is_rephrase = bool(
+            re.search(
+                r"\b(explain\s+it\s+differently|what\s+does\s+this\s+mean|say\s+it\s+differently|rephrase)\b",
+                low_u,
+            )
+        )
+        is_show_again = bool(
+            re.search(r"\b(show\s+me\s+again|repeat\s+that|say\s+that\s+again)\b", low_u)
+        )
+        is_do_it_for_me = bool(
+            re.search(r"\b(do\s+it\s+for\s+me|auto\s+mode|take\s+over\s+and\s+do\s+it)\b", low_u)
+        )
         is_auto_interrupt = self._execution_mode == "auto" and not is_end_session and (
             parsed.action == "stop"
             or is_show_me
@@ -1586,11 +1678,39 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             await self._ground_and_highlight(state.observed_screen, is_progress=True)
         elif (
             (self.tool_profile == "generic_v2" or v2_obs is not None)
-            and parsed.action == "repeat"
+            and is_rephrase
         ):
             repeat_v2 = getattr(self._hooks, "repeat_v2_guidance", None)
             if callable(repeat_v2):
-                await repeat_v2()
+                sig = inspect.signature(repeat_v2)
+                if "rephrase" in sig.parameters:
+                    await repeat_v2(rephrase=True)
+                else:
+                    await repeat_v2()
+        elif (
+            (self.tool_profile == "generic_v2" or v2_obs is not None)
+            and (parsed.action == "repeat" or is_show_again)
+        ):
+            repeat_v2 = getattr(self._hooks, "repeat_v2_guidance", None)
+            if callable(repeat_v2):
+                sig = inspect.signature(repeat_v2)
+                if "rephrase" in sig.parameters:
+                    await repeat_v2(rephrase=False)
+                else:
+                    await repeat_v2()
+        elif (
+            (self.tool_profile == "generic_v2" or v2_obs is not None)
+            and is_do_it_for_me
+        ):
+            switch_fn = getattr(self._hooks, "request_auto_mode_from_voice", None)
+            if callable(switch_fn):
+                await switch_fn()
+            else:
+                await self._hooks.emit_transcript(
+                    role="assistant",
+                    text="Auto Mode is not available right now. I will keep guiding you step by step.",
+                    final=True,
+                )
         elif (
             (self.tool_profile == "generic_v2" or v2_obs is not None)
             and is_human_help
@@ -1706,22 +1826,29 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             self._turn_had_action_tool = False
                             self._turn_completed_task = False
                             self._voice_intent_needs_live_step = False
+                            self._active_turn_cancelled = True
+                            self._active_turn_narration_req = None
+                            self._active_turn_playback_gen = None
                             self._pending_v2_guidance = None
+                            self._pending_v2_guidance_req = None
                             if assistant_transcript_buf:
-                                full_a = self._join_transcript_chunks(assistant_transcript_buf)
+                                full_a = self._assistant_transcript_merger.current_text() or self._join_transcript_chunks(assistant_transcript_buf)
                                 assistant_transcript_buf.clear()
+                                self._assistant_transcript_merger.reset()
                                 if full_a:
                                     await self._hooks.emit_transcript(
                                         role="assistant", text=full_a, final=True
                                     )
+                            self._user_transcript_merger.reset()
                             await self._flush_user_transcript(user_transcript_buf, model_already_replying=False)
                             await self._hooks.emit_state("listening")
 
                         in_tr = getattr(server_content, "input_transcription", None)
                         if in_tr is not None and getattr(in_tr, "text", None):
-                            user_transcript_buf.append(str(in_tr.text))
-                            accum_u = self._join_transcript_chunks(user_transcript_buf)
-                            if accum_u:
+                            raw_in = str(in_tr.text)
+                            user_transcript_buf.append(raw_in)
+                            accum_u, changed_u = self._user_transcript_merger.ingest(raw_in, final=False)
+                            if accum_u and changed_u:
                                 await self._hooks.emit_transcript(
                                     role="user", text=accum_u, final=False
                                 )
@@ -1729,30 +1856,74 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                         out_tr = getattr(server_content, "output_transcription", None)
                         if out_tr is not None and getattr(out_tr, "text", None):
                             self._turn_started_model_reply = True
+                            self._user_transcript_merger.reset()
                             await self._flush_user_transcript(
                                 user_transcript_buf,
                                 model_already_replying=True,
                             )
-                            assistant_transcript_buf.append(str(out_tr.text))
-                            accum_a = self._join_transcript_chunks(assistant_transcript_buf)
-                            if accum_a:
-                                await self._hooks.emit_transcript(
-                                    role="assistant", text=accum_a, final=False
-                                )
+                            if not self._active_turn_cancelled:
+                                raw_out = str(out_tr.text)
+                                assistant_transcript_buf.append(raw_out)
+                                accum_a, changed_a = self._assistant_transcript_merger.ingest(raw_out, final=False)
+                                if accum_a and changed_a:
+                                    await self._hooks.emit_transcript(
+                                        role="assistant", text=accum_a, final=False
+                                    )
 
                         model_turn = getattr(server_content, "model_turn", None)
                         if model_turn is not None:
-                            pgen = self._hooks.get_playback_gen()
+                            turn_pgen = (
+                                self._active_turn_playback_gen
+                                if self._active_turn_playback_gen is not None
+                                else self._hooks.get_playback_gen()
+                            )
                             for part in getattr(model_turn, "parts", None) or []:
                                 self._model_speaking = True
                                 self._turn_started_model_reply = True
                                 inline = getattr(part, "inline_data", None)
                                 if inline is not None and getattr(inline, "data", None):
+                                    # Gate 3: pre-emit relevance & cancellation check for every PCM chunk.
+                                    if self._active_turn_cancelled or self._paused or self._stop_event.is_set():
+                                        continue
+                                    live_pgen = self._hooks.get_playback_gen()
+                                    if live_pgen > turn_pgen:
+                                        self._active_turn_cancelled = True
+                                        self._record_cancelled(1)
+                                        continue
+                                    relevant, reason = self._is_narration_relevant(
+                                        self._active_turn_narration_req
+                                    )
+                                    if not relevant:
+                                        logger.info(
+                                            "audio_chunk_dropped_stale id=%s reason=%s",
+                                            (
+                                                self._active_turn_narration_req.narration_id
+                                                if self._active_turn_narration_req is not None
+                                                else "none"
+                                            ),
+                                            reason,
+                                        )
+                                        self._active_turn_cancelled = True
+                                        self._record_cancelled(1)
+                                        continue
+                                    active_req = self._active_turn_narration_req
+                                    if (
+                                        active_req is not None
+                                        and self._first_audio_recorded_for_req != active_req.narration_id
+                                    ):
+                                        self._first_audio_recorded_for_req = active_req.narration_id
+                                        tracker = getattr(self._hooks, "latency_tracker", None)
+                                        if tracker is not None and hasattr(tracker, "record"):
+                                            elapsed_ms = max(
+                                                0.0,
+                                                (time.monotonic() - active_req.creation_timestamp) * 1000.0,
+                                            )
+                                            tracker.record("obs_to_first_audio_ms", elapsed_ms)
                                     if not emitted_speaking_for_turn:
                                         emitted_speaking_for_turn = True
                                         await self._hooks.emit_state("speaking")
                                     await self._hooks.emit_audio_out(
-                                        pcm_24k=bytes(inline.data), playback_gen=pgen
+                                        pcm_24k=bytes(inline.data), playback_gen=turn_pgen
                                     )
 
                         if getattr(server_content, "turn_complete", False):
@@ -1761,9 +1932,15 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             was_replying = self._turn_started_model_reply
                             had_action = self._turn_had_action_tool
                             completed_in_turn = self._turn_completed_task
+                            was_cancelled = self._active_turn_cancelled
                             self._turn_started_model_reply = False
                             self._turn_had_action_tool = False
                             self._turn_completed_task = False
+                            self._active_turn_cancelled = False
+                            self._active_turn_narration_req = None
+                            self._active_turn_playback_gen = None
+                            self._first_audio_recorded_for_req = None
+                            self._user_transcript_merger.reset()
                             await self._flush_user_transcript(
                                 user_transcript_buf,
                                 model_already_replying=was_replying,
@@ -1772,23 +1949,39 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                             self._voice_intent_needs_live_step = False
                             full_a = ""
                             if assistant_transcript_buf:
-                                full_a = self._join_transcript_chunks(assistant_transcript_buf)
+                                full_a = (
+                                    self._assistant_transcript_merger.current_text()
+                                    or self._join_transcript_chunks(assistant_transcript_buf)
+                                )
                                 assistant_transcript_buf.clear()
-                                if full_a:
+                                self._assistant_transcript_merger.reset()
+                                if full_a and not was_cancelled:
                                     await self._hooks.emit_transcript(
                                         role="assistant", text=full_a, final=True
                                     )
                             await self._hooks.emit_state("listening")
                             if completed_in_turn:
                                 self._pending_v2_guidance = None
+                                self._pending_v2_guidance_req = None
                             elif (
                                 self._pending_v2_guidance is not None
                                 and not self._paused
                             ):
                                 pending = self._pending_v2_guidance
+                                pending_req = self._pending_v2_guidance_req
                                 self._pending_v2_guidance = None
-                                await self._hooks.emit_state("thinking")
-                                self._enqueue_text(pending, turn_complete=True)
+                                self._pending_v2_guidance_req = None
+                                # Gate 2: validate deferred narration before enqueueing on turn_complete.
+                                relevant, _reason = self._is_narration_relevant(pending_req)
+                                if relevant:
+                                    await self._hooks.emit_state("thinking")
+                                    self._enqueue_text(
+                                        pending,
+                                        turn_complete=True,
+                                        narration_req=pending_req,
+                                    )
+                                else:
+                                    self._record_cancelled(1)
                             elif (
                                 needs_voice_step
                                 and not had_action
@@ -2486,6 +2679,116 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
         return {"error": "unknown_tool"}
 
+    def _record_cancelled(self, count: int) -> None:
+        if count <= 0 or self._hooks is None:
+            return
+        coord = getattr(self._hooks, "narration", None)
+        if coord is not None and hasattr(coord, "record_cancelled"):
+            coord.record_cancelled(count)
+
+    def _is_narration_relevant(
+        self, req: NarrationRequest | None
+    ) -> tuple[bool, str]:
+        if self._stop_event.is_set():
+            return False, "stopped"
+        if self._paused:
+            return False, "paused"
+        if req is None or self._hooks is None:
+            return True, "relevant"
+        get_live_state = getattr(self._hooks, "get_narration_live_state", None)
+        coord = getattr(self._hooks, "narration", None)
+        if (
+            callable(get_live_state)
+            and coord is not None
+            and hasattr(coord, "is_still_relevant")
+        ):
+            return coord.is_still_relevant(req, get_live_state())
+        live_pgen = self._hooks.get_playback_gen()
+        if (
+            req.playback_generation > 0
+            and live_pgen > req.playback_generation
+            and req.category != NarrationCategory.VERIFIED_COMPLETION
+        ):
+            return False, "stale_playback_generation"
+        return True, "relevant"
+
+    @staticmethod
+    def _should_preserve_item(
+        item: _QueuedTextItem,
+        preserve_categories: frozenset[NarrationCategory] | None,
+    ) -> bool:
+        req = getattr(item, "narration_req", None)
+        if req is not None:
+            return bool(preserve_categories and req.category in preserve_categories)
+        text = str(item[0]) if item else ""
+        # Preserve non-narration control/context messages.
+        return not text.startswith(_CANCELABLE_UNSTRUCTURED_PREFIXES)
+
+    def cancel_narrations(
+        self,
+        reason: str,
+        *,
+        preserve_categories: frozenset[NarrationCategory] | None = None,
+    ) -> int:
+        t0 = time.monotonic()
+        cancelled = 0
+        kept: list[_QueuedTextItem] = []
+        while not self._text_queue.empty():
+            try:
+                item = self._text_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            if self._should_preserve_item(item, preserve_categories):
+                kept.append(item)
+            else:
+                cancelled += 1
+        for item in kept:
+            try:
+                self._text_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                break
+
+        if self._pending_v2_guidance is not None:
+            p_req = self._pending_v2_guidance_req
+            preserve_pending = bool(
+                p_req is not None
+                and preserve_categories
+                and p_req.category in preserve_categories
+            )
+            if not preserve_pending:
+                self._pending_v2_guidance = None
+                self._pending_v2_guidance_req = None
+                cancelled += 1
+
+        active_req = self._active_turn_narration_req
+        preserve_active = bool(
+            active_req is not None
+            and preserve_categories
+            and active_req.category in preserve_categories
+        )
+        if (
+            self._model_speaking
+            or self._active_turn_narration_req is not None
+            or self._turn_started_model_reply
+        ) and not preserve_active:
+            self._active_turn_cancelled = True
+            self._active_turn_narration_req = None
+            self._model_speaking = False
+            self._assistant_transcript_merger.reset()
+            cancelled += 1
+
+        self._record_cancelled(cancelled)
+        if self._hooks is not None:
+            tracker = getattr(self._hooks, "latency_tracker", None)
+            if tracker is not None and hasattr(tracker, "record"):
+                tracker.record(
+                    "interrupt_to_silence_ms",
+                    max(0.0, (time.monotonic() - t0) * 1000.0),
+                )
+        if cancelled > 0:
+            logger.info("narrations_cancelled reason=%s count=%d", reason, cancelled)
+        return cancelled
+
     def _enqueue_drop_oldest(self, q: asyncio.Queue, item: object) -> None:
         if q.full():
             try:
@@ -2497,8 +2800,110 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         except asyncio.QueueFull:
             pass
 
-    def _enqueue_text(self, text: str, *, turn_complete: bool = True) -> None:
-        self._enqueue_drop_oldest(self._text_queue, (text, turn_complete))
+    def _enqueue_text(
+        self,
+        text: str,
+        *,
+        turn_complete: bool = True,
+        narration_req: NarrationRequest | None = None,
+    ) -> bool:
+        # Gate 1: reject obsolete narration requests at enqueue time.
+        if narration_req is not None:
+            relevant, reason = self._is_narration_relevant(narration_req)
+            if not relevant:
+                logger.info(
+                    "narration_dropped_enqueue id=%s reason=%s",
+                    narration_req.narration_id,
+                    reason,
+                )
+                self._record_cancelled(1)
+                return False
+
+        # Latest-relevant replacement for replaceable categories while preserving
+        # safety warnings, clarifications, human intervention, and completions.
+        if (
+            narration_req is not None
+            and narration_req.category in REPLACEABLE_CATEGORIES
+        ):
+            kept: list[_QueuedTextItem] = []
+            replaced = 0
+            while not self._text_queue.empty():
+                try:
+                    existing = self._text_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+                ex_req = getattr(existing, "narration_req", None)
+                if ex_req is not None and ex_req.category in REPLACEABLE_CATEGORIES:
+                    replaced += 1
+                else:
+                    kept.append(existing)
+            for existing in kept:
+                try:
+                    self._text_queue.put_nowait(existing)
+                except asyncio.QueueFull:
+                    break
+            if replaced:
+                self._record_cancelled(replaced)
+
+        queued_item = _QueuedTextItem(
+            text, turn_complete, narration_req=narration_req
+        )
+        if self._text_queue.full():
+            # Prefer evicting a replaceable/unstructured item over a preserved narration.
+            drained: list[_QueuedTextItem] = []
+            dropped = False
+            while not self._text_queue.empty():
+                try:
+                    existing = self._text_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+                ex_req = getattr(existing, "narration_req", None)
+                if (
+                    not dropped
+                    and (
+                        ex_req is None
+                        or ex_req.category not in PRESERVED_ON_SCREEN_CHANGE_CATEGORIES
+                    )
+                ):
+                    dropped = True
+                    if ex_req is not None:
+                        self._record_cancelled(1)
+                    continue
+                drained.append(existing)
+            if not dropped and drained:
+                drained.pop(0)
+            for existing in drained:
+                try:
+                    self._text_queue.put_nowait(existing)
+                except asyncio.QueueFull:
+                    break
+        try:
+            self._text_queue.put_nowait(queued_item)
+        except asyncio.QueueFull:
+            return False
+        return True
+
+    def _set_pending_guidance(
+        self, prompt: str, narration_req: NarrationRequest | None
+    ) -> None:
+        existing_req = self._pending_v2_guidance_req
+        if (
+            existing_req is not None
+            and narration_req is not None
+            and existing_req.category in PRESERVED_ON_SCREEN_CHANGE_CATEGORIES
+            and narration_req.category in REPLACEABLE_CATEGORIES
+        ):
+            # Never overwrite a clarification/safety warning/human intervention/completion
+            # with a lower-priority routine progress update.
+            self._record_cancelled(1)
+            return
+        if (
+            self._pending_v2_guidance is not None
+            and existing_req is not None
+        ):
+            self._record_cancelled(1)
+        self._pending_v2_guidance = prompt
+        self._pending_v2_guidance_req = narration_req
 
     async def send_audio(self, pcm_16k: bytes) -> None:
         if not self._paused and not self._stop_event.is_set():
@@ -2646,7 +3051,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         _ = playback_gen
         self._model_speaking = False
         self._voice_intent_needs_live_step = False
-        self._pending_v2_guidance = None
+        self.cancel_narrations(reason)
         if reason != "barge_in":
             self._last_rendered_highlight = None
         # Drop queued outbound audio / stale active tool responses.
@@ -2658,11 +3063,10 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         self._cancelled_call_ids.update(self._active_call_ids)
 
     async def on_pause(self, reason: str) -> None:
-        _ = reason
         self._paused = True
         self._model_speaking = False
         self._voice_intent_needs_live_step = False
-        self._pending_v2_guidance = None
+        self.cancel_narrations(reason)
         self._last_rendered_highlight = None
 
     async def on_resume(self) -> None:
@@ -2759,7 +3163,11 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         )
 
     async def on_v2_progress_wait(
-        self, *, app_label: str, locale: str
+        self,
+        *,
+        app_label: str,
+        locale: str,
+        narration_req: NarrationRequest | None = None,
     ) -> None:
         if self._paused or self._stop_event.is_set():
             return
@@ -2773,9 +3181,9 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             f"know as soon as it is ready. {pace}"
         )
         if self._model_speaking:
-            self._pending_v2_guidance = prompt
+            self._set_pending_guidance(prompt, narration_req)
             return
-        self._enqueue_text(prompt, turn_complete=True)
+        self._enqueue_text(prompt, turn_complete=True, narration_req=narration_req)
 
     async def on_v2_live_turn(
         self,
@@ -2857,9 +3265,21 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         *,
         completed: bool = False,
         auto_executed: bool = False,
+        narration_req: NarrationRequest | None = None,
+        rephrase: bool = False,
     ) -> None:
         if self._paused or self._stop_event.is_set():
             return
+        if narration_req is not None:
+            relevant, reason = self._is_narration_relevant(narration_req)
+            if not relevant:
+                logger.info(
+                    "narration_dropped_on_v2_guidance id=%s reason=%s",
+                    narration_req.narration_id,
+                    reason,
+                )
+                self._record_cancelled(1)
+                return
         reply_locale = self._active_locale or locale
         pace = _pace_directive(self._speech_rate)
         payload = {
@@ -2876,6 +3296,7 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             "guidanceRev": getattr(guidance, "guidanceRev", 0),
             "highlightRendered": bool(getattr(guidance, "highlightRendered", False)),
             "completed": completed,
+            "rephrase": rephrase,
             "pace": pace,
         }
         if completed:
@@ -2885,11 +3306,25 @@ class GeminiLiveAdapter(LiveAgentAdapter):
                 "Do NOT call complete_task, highlight_element, or perform_action — the task is already marked complete. "
                 f"{pace}"
             )
+        elif rephrase:
+            rule = (
+                f"The user asked you to explain this step differently. Re-explain this ONE verified step "
+                f"in simpler, different words in {reply_locale} (1 short friendly sentence). {pace} "
+                "Refer to the highlighted element ONLY if highlightRendered=true."
+            )
         elif auto_executed:
             rule = (
                 f"Auto Mode just performed this safe action for the user. Narrate warmly and briefly "
                 f"in 1 short sentence in {reply_locale} what you are doing (e.g., turning it on for them) "
                 f"without asking them to tap it. {pace}"
+            )
+        elif (
+            narration_req is not None
+            and narration_req.category == NarrationCategory.INITIAL_ACK
+        ):
+            rule = (
+                f"Give a very brief one-time acknowledgment in {reply_locale} (3-6 words, e.g., "
+                f"'Opening it now.' or 'Starting that now.') as the first step begins. {pace}"
             )
         else:
             rule = (
@@ -2902,11 +3337,11 @@ class GeminiLiveAdapter(LiveAgentAdapter):
             f"[VERIFIED_GUIDANCE_V2] {json.dumps(payload, separators=(',', ':'))}\n{rule}"
         )
         if self._model_speaking:
-            self._pending_v2_guidance = prompt
+            self._set_pending_guidance(prompt, narration_req)
             return
         if self._hooks is not None:
             await self._hooks.emit_state("thinking")
-        self._enqueue_text(prompt, turn_complete=True)
+        self._enqueue_text(prompt, turn_complete=True, narration_req=narration_req)
 
     async def on_voice_config_changed(
         self, voice_id: str, speech_rate: float
@@ -2925,10 +3360,18 @@ class GeminiLiveAdapter(LiveAgentAdapter):
         """Reconnect carrying ONLY confirmed goal + fresh observation."""
         await self.stop()
         self._last_rendered_highlight = None
+        self._user_transcript_merger.reset()
+        self._assistant_transcript_merger.reset()
         if self._hooks is None:
             return
         self._stop_event.clear()
         self._paused = False
+        self.cancel_narrations("reconnect")
+        while not self._audio_queue.empty():
+            try:
+                self._audio_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
         safe_payload = json.dumps(reconnect_snapshot, separators=(",", ":"))
         self._enqueue_text(
             f"[reconnected_state] {safe_payload}",
@@ -2941,6 +3384,9 @@ class GeminiLiveAdapter(LiveAgentAdapter):
 
     async def stop(self) -> None:
         self._stop_event.set()
+        self.cancel_narrations("stop")
+        self._user_transcript_merger.reset()
+        self._assistant_transcript_merger.reset()
         if self._runner_task is not None and not self._runner_task.done():
             self._runner_task.cancel()
             try:

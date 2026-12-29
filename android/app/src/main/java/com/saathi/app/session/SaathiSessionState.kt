@@ -4,6 +4,8 @@ import android.os.Build
 import com.saathi.app.BuildConfig
 import com.saathi.app.accessibility.ExtractionResult
 import com.saathi.app.accessibility.UniversalExtractionResult
+import com.saathi.app.audio.PipelineLatencyTracker
+import com.saathi.app.audio.TranscriptStreamMerger
 import com.saathi.app.error.SaathiError
 import com.saathi.app.error.SaathiErrorCatalog
 import com.saathi.app.languages.LanguageRegistry
@@ -24,6 +26,7 @@ import com.saathi.app.protocol.SessionPhase
 import com.saathi.app.protocol.SessionStatus
 import com.saathi.app.protocol.TaskCompletedMessage
 import com.saathi.app.protocol.TranscriptMessage
+import com.saathi.app.protocol.TranscriptRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +48,12 @@ object SaathiSessionState {
 
     /** Authoritative immutable screen snapshot & generation repository. */
     val screenRepository = ScreenStateRepository()
+
+    /** Thread-safe rolling latency telemetry tracker for screen sync, actions, and audio flush. */
+    val latencyTracker = PipelineLatencyTracker()
+
+    private val assistantTranscriptMerger = TranscriptStreamMerger()
+    private val userTranscriptMerger = TranscriptStreamMerger()
 
     private val _sessionActive = MutableStateFlow(false)
     val sessionActive: StateFlow<Boolean> = _sessionActive.asStateFlow()
@@ -349,6 +358,8 @@ object SaathiSessionState {
             _activeTaskIntent.value = null
             _activeActionLabel.value = null
             _handoffBannerText.value = null
+            assistantTranscriptMerger.reset()
+            userTranscriptMerger.reset()
             inFlightAutoAction.set(false)
             hadUncertainActionOnDisconnect.set(false)
             lastSnapshotHash = null
@@ -512,7 +523,27 @@ object SaathiSessionState {
     }
 
     fun setLatestTranscript(transcript: TranscriptMessage?) {
-        _latestTranscript.value = transcript
+        if (transcript == null) {
+            assistantTranscriptMerger.reset()
+            userTranscriptMerger.reset()
+            _latestTranscript.value = null
+            return
+        }
+        val merger = when (transcript.role) {
+            TranscriptRole.ASSISTANT -> assistantTranscriptMerger
+            TranscriptRole.USER -> userTranscriptMerger
+        }
+        val merged = merger.ingest(transcript.text, isFinal = transcript.final)
+        val current = _latestTranscript.value
+        if (!merged.changed &&
+            current != null &&
+            current.role == transcript.role &&
+            current.final == transcript.final &&
+            current.text == merged.text
+        ) {
+            return
+        }
+        _latestTranscript.value = transcript.copy(text = merged.text)
     }
 
     fun setLatestGuidance(guidance: AgentGuidanceMessage?) {
@@ -531,6 +562,8 @@ object SaathiSessionState {
             _activeTaskIntent.value = null
             _activeActionLabel.value = null
             _handoffBannerText.value = null
+            assistantTranscriptMerger.reset()
+            userTranscriptMerger.reset()
             inFlightAutoAction.set(false)
             hadUncertainActionOnDisconnect.set(false)
             stateMachine.transition(SessionPhase.WAITING_FOR_USER, reason = "task_completed")
@@ -576,6 +609,8 @@ object SaathiSessionState {
         _latestHint.value = null
         _latestGoal.value = null
         _latestTranscript.value = null
+        assistantTranscriptMerger.reset()
+        userTranscriptMerger.reset()
         _latestGuidance.value = null
         _latestCompletion.value = null
         _latestError.value = null

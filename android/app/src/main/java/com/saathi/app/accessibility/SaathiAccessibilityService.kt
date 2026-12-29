@@ -96,6 +96,12 @@ class SaathiAccessibilityService : AccessibilityService() {
     private var nullRootRetryCount: Int = 0
     @Volatile
     private var pendingInspectAfterAction: Boolean = false
+    @Volatile
+    private var pendingPostActionObservation: UniversalExtractionResult? = null
+    @Volatile
+    private var lastEventElapsedRealtimeMs: Long = 0L
+    @Volatile
+    private var lastMeasuredEventElapsedMs: Long = 0L
     private var privacySafeCheckJob: Job? = null
     private var activeActionJob: Job? = null
     @Volatile
@@ -208,6 +214,21 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
         SaathiSessionState.actionExecutor = { actionMsg ->
             scope.launch {
+                if (SaathiSessionState.inFlightAutoAction.get()) {
+                    SaathiSessionState.send(
+                        ActionResultMessage(
+                            requestId = actionMsg.requestId,
+                            action = actionMsg.action,
+                            targetElementId = actionMsg.targetElementId,
+                            screenVersion = actionMsg.screenVersion,
+                            goalRev = actionMsg.goalRev,
+                            guidanceRev = actionMsg.guidanceRev,
+                            executed = false,
+                            reason = "action_in_flight",
+                        )
+                    )
+                    return@launch
+                }
                 cancelPendingAutoAction("superseded_by_new_action")
                 activeActionMsg = actionMsg
                 val nextJob = launch {
@@ -442,19 +463,21 @@ class SaathiAccessibilityService : AccessibilityService() {
             lastObservedPackage = effectivePkg
         }
         if (packageChanged) {
+            lastEventElapsedRealtimeMs = SystemClock.elapsedRealtime()
             SaathiSessionState.lastObservedUniversalHash = null
             SaathiSessionState.lastSentUniversalHash = null
             SaathiSessionState.lastUniversalLayoutHash = null
             SaathiSessionState.lastSnapshotHash = null
             nullRootRetryCount = 0
             overlayManager?.clearHighlight()
-            scheduleInspection(delayMs = 150L)
+            scheduleInspection(delayMs = 50L)
             return
         }
 
         if (!enteredNewApp && !isMeaningfulEvent(event)) {
             return
         }
+        lastEventElapsedRealtimeMs = SystemClock.elapsedRealtime()
 
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             // Clear the old highlight visually, but do NOT interrupt active speech
@@ -465,13 +488,13 @@ class SaathiAccessibilityService : AccessibilityService() {
         val isAuto = SaathiSessionState.executionMode.value == ExecutionMode.AUTO
         val delayMs = when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (isAuto) 120L else 160L
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> if (isAuto) 50L else 70L
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_SCROLLED,
-            AccessibilityEvent.TYPE_VIEW_SELECTED -> if (isAuto) 150L else 200L
+            AccessibilityEvent.TYPE_VIEW_SELECTED -> if (isAuto) 75L else 100L
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_FOCUSED -> if (isAuto) 220L else 360L
-            else -> if (isAuto) 220L else 360L
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> if (isAuto) 110L else 150L
+            else -> if (isAuto) 110L else 150L
         }
         scheduleInspection(delayMs = delayMs)
     }
@@ -547,10 +570,9 @@ class SaathiAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun scheduleInspection(delayMs: Long = 220L) {
+    private fun scheduleInspection(delayMs: Long = 110L) {
         if (SaathiSessionState.inFlightAutoAction.get()) {
             pendingInspectAfterAction = true
-            return
         }
         val effectiveDelay = inspectionCoalescer.nextDelayMs(
             nowMs = SystemClock.elapsedRealtime(),
@@ -577,9 +599,10 @@ class SaathiAccessibilityService : AccessibilityService() {
             nullRootRetryCount = 0
             return
         }
-        if (SaathiSessionState.inFlightAutoAction.get()) {
+        val inspectStartElapsed = SystemClock.elapsedRealtime()
+        val inFlight = SaathiSessionState.inFlightAutoAction.get()
+        if (inFlight) {
             pendingInspectAfterAction = true
-            return
         }
         val selectedWindow = findBestActiveWindowRoot()
         if (selectedWindow == null) {
@@ -684,8 +707,18 @@ class SaathiAccessibilityService : AccessibilityService() {
         val inClock = rootPkg in ALLOWED_CLOCK_PACKAGE_SET
         SaathiSessionState.setInClockForeground(inClock)
         val layoutHash = universalExtractor.computeLayoutHash(universalResult.localBoundsMap)
+        val eventElapsed = lastEventElapsedRealtimeMs
+        if (eventElapsed > 0L && eventElapsed != lastMeasuredEventElapsedMs && capturedAtElapsed >= eventElapsed) {
+            lastMeasuredEventElapsedMs = eventElapsed
+            SaathiSessionState.latencyTracker.recordScreenDetect(capturedAtElapsed - eventElapsed)
+        }
+        val targetComparisonHash = if (inFlight) {
+            pendingPostActionObservation?.semanticHash ?: SaathiSessionState.lastSentUniversalHash
+        } else {
+            SaathiSessionState.lastSentUniversalHash
+        }
 
-        if (universalResult.semanticHash != SaathiSessionState.lastSentUniversalHash) {
+        if (universalResult.semanticHash != targetComparisonHash) {
             val snapshot = ScreenSnapshot(
                 sessionId = SaathiSessionState.screenRepository.currentSessionId(),
                 sessionGeneration = SaathiSessionState.screenRepository.sessionGeneration,
@@ -706,11 +739,21 @@ class SaathiAccessibilityService : AccessibilityService() {
             )
             val accepted = SaathiSessionState.screenRepository.publish(snapshot)
             if (accepted) {
-                overlayManager?.clearHighlight()
                 SaathiSessionState.lastObservedUniversalHash = universalResult.semanticHash
                 SaathiSessionState.lastUniversalLayoutHash = layoutHash
                 SaathiSessionState.screenRev.set(candidateRev)
                 SaathiSessionState.recordUniversalExtraction(universalResult)
+
+                if (inFlight) {
+                    // During an in-flight Auto action, keep local state fresh and defer WS send until finally.
+                    pendingPostActionObservation = universalResult
+                    SaathiSessionState.latencyTracker.recordContextUpdate(
+                        (SystemClock.elapsedRealtime() - inspectStartElapsed).coerceAtLeast(0L)
+                    )
+                    return
+                }
+
+                overlayManager?.clearHighlight()
 
                 if (SaathiSessionState.sessionPhase.value == SessionPhase.CONNECTED ||
                     SaathiSessionState.sessionPhase.value == SessionPhase.WAITING_FOR_USER
@@ -723,6 +766,9 @@ class SaathiAccessibilityService : AccessibilityService() {
                 if (sent) {
                     SaathiSessionState.lastSentUniversalHash = universalResult.semanticHash
                 }
+                SaathiSessionState.latencyTracker.recordContextUpdate(
+                    (SystemClock.elapsedRealtime() - inspectStartElapsed).coerceAtLeast(0L)
+                )
             }
         } else if (layoutHash != SaathiSessionState.lastUniversalLayoutHash) {
             // Geometry-only relayout: keep the COMMITTED screenRev (never stamp candidateRev).
@@ -743,7 +789,7 @@ class SaathiAccessibilityService : AccessibilityService() {
         }
 
         // Step 2: Emit legacy v1 ControlsMessage ONLY when explicitly in v1 fallback mode.
-        if (inClock && !SaathiSessionState.v2ProtocolActive) {
+        if (inClock && !SaathiSessionState.v2ProtocolActive && !inFlight) {
             val clockExtraction = clockExtractor.extract(snapshotTree, SaathiSessionState.screenRev.get())
             if (clockExtraction.isClockForeground) {
                 val clockHash = clockExtractor.snapshotHash(clockExtraction)
@@ -821,6 +867,7 @@ class SaathiAccessibilityService : AccessibilityService() {
     }
 
     private suspend fun executeAutoAction(actionMsg: PerformActionMessage) {
+        val validationStartElapsed = SystemClock.elapsedRealtime()
         fun emitActionResult(executed: Boolean, reason: String? = null) {
             activeActionMsg = null
             SaathiSessionState.send(
@@ -914,6 +961,9 @@ class SaathiAccessibilityService : AccessibilityService() {
         SaathiSessionState.setHandoffBannerText(null)
         SaathiSessionState.setActiveActionLabel(shortLabel)
         pushActorStateToOverlay()
+        SaathiSessionState.latencyTracker.recordActionDispatch(
+            (SystemClock.elapsedRealtime() - validationStartElapsed).coerceAtLeast(0L)
+        )
         var needsPostActionInspect = false
 
         try {
@@ -952,6 +1002,7 @@ class SaathiAccessibilityService : AccessibilityService() {
                     } else {
                         if (isDown) vh * 0.28f else vh * 0.72f
                     }
+                    val gestureStartElapsedMs = SystemClock.elapsedRealtime()
                     val (swipeOk, swipeReason) = withOverlayPassThrough {
                         dispatchLinearSwipe(
                             startX = swipeX,
@@ -964,9 +1015,17 @@ class SaathiAccessibilityService : AccessibilityService() {
                         )
                     }
                     val needsBackup = if (swipeOk) {
-                        delay(180L)
-                        val afterSig = quickVisibleTreeSignature()
-                        beforeSig != 0 && afterSig == beforeSig
+                        if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                            false
+                        } else {
+                            delay(80L)
+                            if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                                false
+                            } else {
+                                val afterSig = quickVisibleTreeSignature()
+                                beforeSig != 0 && afterSig == beforeSig
+                            }
+                        }
                     } else {
                         true
                     }
@@ -992,6 +1051,7 @@ class SaathiAccessibilityService : AccessibilityService() {
                     val startX = if (isLeft) vw * 0.78f else vw * 0.22f
                     val endX = if (isLeft) vw * 0.22f else vw * 0.78f
                     val midY = vh * 0.50f
+                    val gestureStartElapsedMs = SystemClock.elapsedRealtime()
                     val (swipeOk, swipeReason) = withOverlayPassThrough {
                         dispatchLinearSwipe(
                             startX = startX,
@@ -1004,9 +1064,17 @@ class SaathiAccessibilityService : AccessibilityService() {
                         )
                     }
                     val needsBackup = if (swipeOk) {
-                        delay(180L)
-                        val afterSig = quickVisibleTreeSignature()
-                        beforeSig != 0 && afterSig == beforeSig
+                        if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                            false
+                        } else {
+                            delay(80L)
+                            if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                                false
+                            } else {
+                                val afterSig = quickVisibleTreeSignature()
+                                beforeSig != 0 && afterSig == beforeSig
+                            }
+                        }
                     } else {
                         true
                     }
@@ -1121,6 +1189,7 @@ class SaathiAccessibilityService : AccessibilityService() {
                     val beforeSig = quickVisibleTreeSignature()
                     val cx = edgeSafeTapX(bounds, vw)
                     val cy = (bounds.top + bounds.bottom) / 2f
+                    val gestureStartElapsedMs = SystemClock.elapsedRealtime()
                     val (gestureOk, gestureReason) = withOverlayPassThrough {
                         dispatchTapGesture(
                             x = cx,
@@ -1130,9 +1199,17 @@ class SaathiAccessibilityService : AccessibilityService() {
                         )
                     }
                     val needsBackup = if (gestureOk) {
-                        delay(160L)
-                        val afterSig = quickVisibleTreeSignature()
-                        beforeSig != 0 && afterSig == beforeSig
+                        if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                            false
+                        } else {
+                            delay(80L)
+                            if (lastEventElapsedRealtimeMs > gestureStartElapsedMs) {
+                                false
+                            } else {
+                                val afterSig = quickVisibleTreeSignature()
+                                beforeSig != 0 && afterSig == beforeSig
+                            }
+                        }
                     } else {
                         true
                     }
@@ -1181,15 +1258,27 @@ class SaathiAccessibilityService : AccessibilityService() {
             SaathiSessionState.inFlightAutoAction.set(false)
             SaathiSessionState.setActiveActionLabel(null)
             pushActorStateToOverlay()
+            val capturedDuringAction = pendingPostActionObservation
+            pendingPostActionObservation = null
             val shouldInspect = needsPostActionInspect || pendingInspectAfterAction
             pendingInspectAfterAction = false
-            if (shouldInspect) {
+            if (capturedDuringAction != null) {
+                if (capturedDuringAction.semanticHash != SaathiSessionState.lastSentUniversalHash) {
+                    overlayManager?.clearHighlight()
+                    val sent = SaathiSessionState.send(capturedDuringAction.observation)
+                    if (sent) {
+                        SaathiSessionState.lastSentUniversalHash = capturedDuringAction.semanticHash
+                    } else {
+                        scheduleInspection(delayMs = 0L)
+                    }
+                }
+            } else if (shouldInspect) {
                 if (needsPostActionInspect) {
                     SaathiSessionState.lastObservedUniversalHash = null
                     SaathiSessionState.lastSentUniversalHash = null
                     SaathiSessionState.lastUniversalLayoutHash = null
                 }
-                val settleDelayMs = if (actionMsg.action == ActionKind.TYPE_TEXT) 420L else 280L
+                val settleDelayMs = if (actionMsg.action == ActionKind.TYPE_TEXT) 140L else 80L
                 scheduleInspection(delayMs = settleDelayMs)
             }
         }
@@ -1364,12 +1453,16 @@ class SaathiAccessibilityService : AccessibilityService() {
         submit: Boolean = false,
     ): Pair<Boolean, String?> {
         val root = findBestActiveRootNode() ?: return false to "element_not_found"
+        var uniqueNodeToRecycle: AccessibilityNodeInfo? = null
         return try {
             when (val matchResult = findUniqueEditableNodeAtBounds(root, target)) {
                 EditableMatchResult.NotFound -> false to "element_not_found"
                 EditableMatchResult.Ambiguous -> false to "ambiguous_target"
                 is EditableMatchResult.Unique -> {
                     val match = matchResult.item
+                    if (match !== root) {
+                        uniqueNodeToRecycle = match
+                    }
                     if (match.isPassword) return false to "privacy_blocked"
                     match.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                     match.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -1386,6 +1479,7 @@ class SaathiAccessibilityService : AccessibilityService() {
         } catch (_: RuntimeException) {
             false to "type_failed"
         } finally {
+            uniqueNodeToRecycle?.let { recycleSafely(it) }
             recycleSafely(root)
         }
     }
@@ -2210,6 +2304,9 @@ class SaathiAccessibilityService : AccessibilityService() {
         nullRootRetryJob?.cancel()
         nullRootRetryCount = 0
         pendingInspectAfterAction = false
+        pendingPostActionObservation = null
+        lastEventElapsedRealtimeMs = 0L
+        lastMeasuredEventElapsedMs = 0L
         inspectionCoalescer.reset()
         emptyFallbackJob?.cancel()
         privacySafeCheckJob?.cancel()

@@ -28,6 +28,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -458,6 +459,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             is SessionReadyMessage -> {
                 reconnectAttempts.set(0)
                 reconnectJob?.cancel()
+                interruptPlayback(playbackGen.incrementAndGet())
                 SaathiSessionState.resetActionDedupeHandler?.invoke()
                 SaathiSessionState.setReconnectingAttempt(0)
                 SaathiSessionState.setTypedError(null)
@@ -501,8 +503,17 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 }
             }
             is SessionStateMessage -> {
-                playbackGen.set(maxOf(playbackGen.get(), message.playbackGen))
-                SaathiSessionState.playbackGen.set(playbackGen.get())
+                val prevGen = playbackGen.get()
+                val reasonKey = message.reason?.trim()?.lowercase()
+                val shouldInterrupt = reasonKey == "handoff_to_guide" ||
+                    reasonKey == "mode_switch" ||
+                    (message.playbackGen > prevGen && reasonKey != null && shouldInterruptAudioForClearReason(reasonKey))
+                if (shouldInterrupt) {
+                    interruptPlayback(maxOf(prevGen + 1, message.playbackGen))
+                } else {
+                    playbackGen.set(maxOf(prevGen, message.playbackGen))
+                    SaathiSessionState.playbackGen.set(playbackGen.get())
+                }
                 SaathiSessionState.stateMachine.applyServerState(message)
                 SaathiSessionState.setStatus(SaathiSessionState.stateMachine.toLegacyStatus())
                 if (message.reason == "handoff_to_guide") {
@@ -1232,6 +1243,7 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
     }
 
     private fun interruptPlayback(newGen: Int) {
+        val startMs = SystemClock.elapsedRealtime()
         playbackGen.set(newGen)
         SaathiSessionState.playbackGen.set(newGen)
         lastAudioWriteAtMs = 0L
@@ -1249,6 +1261,9 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
                 // Track being released.
             }
         }
+        SaathiSessionState.latencyTracker.recordAudioInterrupt(
+            (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+        )
     }
 
     // ---- Deterministic Local Voice Mode (TTS + SpeechRecognizer) ----
@@ -1571,6 +1586,11 @@ class SaathiMicrophoneService : Service(), SaathiWsClient.Listener {
             "permission_revoked",
             "screen_locked",
             "session_closed",
+            "narration_cancelled",
+            "handoff_to_guide",
+            "mode_switch",
+            "action_completed_obsolete_audio",
+            "auto_loop_stopped",
         )
 
         /**

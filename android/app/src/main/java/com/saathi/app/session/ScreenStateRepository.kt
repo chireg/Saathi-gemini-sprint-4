@@ -362,6 +362,6 @@ class InspectionCoalescer(
     }
 
     companion object {
-        const val DEFAULT_MAX_COALESCE_WAIT_MS = 450L
+        const val DEFAULT_MAX_COALESCE_WAIT_MS = 200L
     }
 }

@@ -532,6 +532,12 @@ export class SaathiAudioPipeline {
     const audioBuffer = ctx.createBuffer(1, floats.length, 24000);
     audioBuffer.copyToChannel(floats, 0);
 
+    // Re-check generation immediately before creating/starting the source node
+    // so an interrupt/reconnect firing concurrently cannot leak buffered audio.
+    if (!this.guard.isCurrent(playbackGen)) {
+      return;
+    }
+
     const src = ctx.createBufferSource();
     src.buffer = audioBuffer;
     src.connect(ctx.destination);
@@ -541,6 +547,11 @@ export class SaathiAudioPipeline {
     this.activeSources.add(src);
     src.onended = () => {
       this.activeSources.delete(src);
+      try {
+        src.disconnect();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
     };
     src.start(startAt);
   }
@@ -625,6 +636,7 @@ export class SaathiAudioPipeline {
     // Stop all queued 24 kHz PCM sources.
     for (const src of this.activeSources) {
       try {
+        src.onended = null;
         src.stop();
         src.disconnect();
       } catch {
@@ -632,9 +644,7 @@ export class SaathiAudioPipeline {
       }
     }
     this.activeSources.clear();
-    if (this.playbackCtx) {
-      this.nextPlayTime = this.playbackCtx.currentTime;
-    }
+    this.nextPlayTime = this.playbackCtx ? this.playbackCtx.currentTime : 0;
 
     // Cancel browser speech synthesis immediately.
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -701,5 +711,6 @@ export class SaathiAudioPipeline {
       this.playbackCtx.close().catch(() => undefined);
       this.playbackCtx = null;
     }
+    this.nextPlayTime = 0;
   }
 }
