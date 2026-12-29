@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="logo5-title">
+  <title id="logo5-title">Saathi Logo Option 5 — Diya Pulse</title>
+  <defs>
+    <linearGradient id="logo5-vessel" x1="10" y1="36" x2="54" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#09403F" />
+    </linearGradient>
+    <linearGradient id="logo5-flame" x1="32" y1="10" x2="32" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="45%" stop-color="#F5B041" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="logo5-pillar" x1="0" y1="18" x2="0" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#66C7BF" />
+      <stop offset="100%" stop-color="#2AA89B" />
+    </linearGradient>
+  </defs>
+  <!-- Left & right symmetrical Aqua sound-wave pillars -->
+  <rect x="13" y="23" width="6.5" height="14" rx="3.25" fill="url(#logo5-pillar)" />
+  <rect x="44.5" y="23" width="6.5" height="14" rx="3.25" fill="url(#logo5-pillar)" />
+  <!-- Secondary subtle outer acoustic dots -->
+  <circle cx="8" cy="30" r="2.6" fill="#2AA89B" fill-opacity="0.55" />
+  <circle cx="56" cy="30" r="2.6" fill="#2AA89B" fill-opacity="0.55" />
+  <!-- Luminous sculpted Warm Amber diya flame-droplet -->
+  <path d="M32 10.5C32 10.5 41.5 21.8 41.5 29.2C41.5 34.4 37.2 38.5 32 38.5C26.8 38.5 22.5 34.4 22.5 29.2C22.5 21.8 32 10.5 32 10.5Z" fill="url(#logo5-flame)" />
+  <!-- Pearl inner flame glow -->
+  <path d="M32 22C32 22 36 27 36 30.2C36 32.5 34.2 34.2 32 34.2C29.8 34.2 28 32.5 28 30.2C28 27 32 22 32 22Z" fill="#FFFBEB" fill-opacity="0.88" />
+  <!-- Sleek crescent diya vessel arc in Deep Ocean-Sage -->
+  <path d="M11 39.5C15.5 48.2 23.2 53.5 32 53.5C40.8 53.5 48.5 48.2 53 39.5C53.9 37.7 52.3 35.8 50.4 36.4C44.8 38.1 38.6 39.5 32 39.5C25.4 39.5 19.2 38.1 13.6 36.4C11.7 35.8 10.1 37.7 11 39.5Z" fill="url(#logo5-vessel)" />
+  <!-- Subtle glass rim highlight on vessel -->
+  <path d="M17.5 41.2C21.8 42.3 26.8 43 32 43C37.2 43 42.2 42.3 46.5 41.2" fill="none" stroke="#66C7BF" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" />
+</svg>

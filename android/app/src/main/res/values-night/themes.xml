@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Saathi" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/token_primary</item>
+        <item name="colorOnPrimary">@color/token_on_primary</item>
+        <item name="colorPrimaryContainer">@color/token_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/token_on_primary_container</item>
+        <item name="colorSecondary">@color/token_highlight_amber</item>
+        <item name="colorOnSecondary">@color/token_ink_primary</item>
+        <item name="colorSecondaryContainer">@color/token_amber_container</item>
+        <item name="colorOnSecondaryContainer">@color/token_on_amber_container</item>
+        <item name="colorSurface">@color/token_surface</item>
+        <item name="colorOnSurface">@color/token_ink_primary</item>
+        <item name="colorSurfaceVariant">@color/token_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/token_ink_secondary</item>
+        <item name="colorOutline">@color/token_outline</item>
+        <item name="colorOutlineVariant">@color/token_outline_strong</item>
+        <item name="colorError">@color/token_error</item>
+        <item name="colorErrorContainer">@color/token_error_container</item>
+        <item name="colorOnErrorContainer">@color/token_on_error_container</item>
+        <item name="android:windowBackground">@color/token_stage_start</item>
+        <item name="android:colorBackground">@color/token_stage_start</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/token_ink_primary</item>
+        <item name="android:textColorSecondary">@color/token_ink_secondary</item>
+    </style>
+</resources>

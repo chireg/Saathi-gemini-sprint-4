@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-labelledby="elem4-title">
+  <title id="elem4-title">Saathi Custom Element — Privacy Mode Shield Emblem</title>
+  <defs>
+    <linearGradient id="elem4-shield" x1="24" y1="14" x2="96" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#24364E" />
+      <stop offset="65%" stop-color="#1E3A4C" />
+      <stop offset="100%" stop-color="#0E5A58" />
+    </linearGradient>
+    <linearGradient id="elem4-glass" x1="30" y1="18" x2="72" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#66C7BF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <!-- Calm slate-teal aura -->
+  <circle cx="60" cy="60" r="46" fill="#24364E" fill-opacity="0.10" />
+  <!-- Shield silhouette -->
+  <path d="M60 16L94 29V57C94 79.5 79.5 96.5 60 103C40.5 96.5 26 79.5 26 57V29L60 16Z" fill="url(#elem4-shield)" stroke="#66C7BF" stroke-opacity="0.45" stroke-width="2" stroke-linejoin="round" />
+  <!-- Frosted bevel highlight -->
+  <path d="M60 20L90 31.5V56.5C90 76.2 77 91.2 60 97.4C43 91.2 30 76.2 30 56.5V31.5L60 20Z" fill="url(#elem4-glass)" />
+  <!-- Gentle veiled eye / screen pause symbol -->
+  <path d="M40 58C45.5 49 52.5 45.5 60 45.5C67.5 45.5 74.5 49 80 58" fill="none" stroke="#ECF7F5" stroke-width="3.4" stroke-linecap="round" />
+  <path d="M45 64C49.5 69.5 54.5 72 60 72C65.5 72 70.5 69.5 75 64" fill="none" stroke="#66C7BF" stroke-opacity="0.8" stroke-width="3" stroke-linecap="round" />
+  <!-- Calm diagonal veil slash -->
+  <path d="M41 75L79 41" stroke="#F5B041" stroke-width="3.5" stroke-linecap="round" />
+  <!-- Small pause indicator bars at base -->
+  <rect x="54" y="79" width="4" height="9" rx="2" fill="#ECF7F5" fill-opacity="0.85" />
+  <rect x="62" y="79" width="4" height="9" rx="2" fill="#ECF7F5" fill-opacity="0.85" />
+</svg>

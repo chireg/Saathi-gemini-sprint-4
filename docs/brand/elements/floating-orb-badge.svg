@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-labelledby="elem3-title">
+  <title id="elem3-title">Saathi Custom Element — Floating Assistant 58px Orb Badge</title>
+  <defs>
+    <radialGradient id="elem3-glass" cx="32%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#66C7BF" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#0E5A58" stop-opacity="0.92" />
+    </radialGradient>
+    <linearGradient id="elem3-ring" x1="20" y1="20" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2AA89B" />
+      <stop offset="100%" stop-color="#0E5A58" />
+    </linearGradient>
+    <radialGradient id="elem3-amber" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#D97706" />
+    </radialGradient>
+  </defs>
+  <!-- Ambient active aura -->
+  <circle cx="60" cy="60" r="48" fill="#2AA89B" fill-opacity="0.14" />
+  <!-- Active listening arc ring -->
+  <circle cx="60" cy="60" r="39" fill="none" stroke="url(#elem3-ring)" stroke-width="2.4" stroke-dasharray="180 65" stroke-linecap="round" />
+  <!-- Main 58px scaled liquid-glass orb -->
+  <circle cx="60" cy="60" r="31" fill="url(#elem3-glass)" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="2" />
+  <!-- Specular inner crescent -->
+  <path d="M39 50C42 39 52 33 63 35" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="3" stroke-linecap="round" />
+  <!-- Minimalist voice bars inside orb -->
+  <rect x="49" y="55" width="4" height="10" rx="2" fill="#09403F" />
+  <rect x="58" y="47" width="4" height="26" rx="2" fill="#FFFFFF" />
+  <rect x="67" y="53" width="4" height="14" rx="2" fill="#09403F" />
+  <!-- Subtle drag/edge-snap grip dots on right edge -->
+  <circle cx="96" cy="54" r="2" fill="#0E5A58" fill-opacity="0.55" />
+  <circle cx="96" cy="60" r="2" fill="#0E5A58" fill-opacity="0.55" />
+  <circle cx="96" cy="66" r="2" fill="#0E5A58" fill-opacity="0.55" />
+  <!-- Live Amber status badge -->
+  <circle cx="82" cy="38" r="6" fill="#FFFFFF" />
+  <circle cx="82" cy="38" r="4" fill="url(#elem3-amber)" />
+</svg>

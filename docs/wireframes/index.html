@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Saathi — Liquid-Glass Wireframe Studio</title>
+<style>
+  :root {
+    --studio-bg: #F4F1EB;
+    --studio-bg-soft: #ECE8DF;
+    --studio-surface: rgba(255, 255, 255, 0.78);
+    --studio-surface-strong: rgba(255, 255, 255, 0.90);
+    --studio-ink: #172321;
+    --studio-ink-2: #435351;
+    --studio-ink-3: #5E6E6C;
+    --studio-border: rgba(20, 40, 36, 0.10);
+    --studio-border-strong: rgba(20, 40, 36, 0.18);
+    --studio-bevel: rgba(255, 255, 255, 0.94);
+    --studio-teal: #0E5A58;
+    --studio-teal-deep: #09403F;
+    --studio-teal-soft: rgba(14, 90, 88, 0.10);
+    --studio-amber: #C96A05;
+    --studio-amber-soft: rgba(217, 119, 6, 0.14);
+    --studio-shadow: 0 10px 30px -12px rgba(20, 36, 33, 0.12), 0 2px 6px rgba(20, 36, 33, 0.04);
+    --studio-phone-shadow: 0 28px 60px -22px rgba(15, 28, 26, 0.28), 0 8px 20px -10px rgba(15, 28, 26, 0.16);
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --compare-scale: 0.82;
+    --focus-scale: 0.96;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--font-sans);
+    color: var(--studio-ink);
+    background: var(--studio-bg);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Subtle warm-minimal atmospheric canvas */
+  .ambient-canvas {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(60% 50% at 10% 0%, rgba(126, 200, 190, 0.22) 0%, transparent 70%),
+      radial-gradient(48% 44% at 92% 6%, rgba(240, 198, 134, 0.22) 0%, transparent 72%),
+      radial-gradient(50% 45% at 50% 100%, rgba(14, 90, 88, 0.07) 0%, transparent 70%),
+      linear-gradient(180deg, #F7F4EE 0%, #F1EDE5 100%);
+  }
+
+  .studio-shell {
+    position: relative;
+    z-index: 1;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Sticky Studio Chrome */
+  .studio-chrome {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    background: linear-gradient(180deg, rgba(252, 250, 246, 0.88) 0%, rgba(247, 244, 238, 0.78) 100%);
+    border-bottom: 1px solid var(--studio-border);
+    box-shadow: 0 1px 0 var(--studio-bevel) inset, 0 8px 24px -18px rgba(15, 28, 26, 0.25);
+  }
+
+  .studio-header {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 10px 24px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    background: linear-gradient(145deg, #136F6B, #0A4644);
+    box-shadow: 0 4px 12px rgba(14, 90, 88, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+  }
+
+  .brand-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--studio-ink);
+    white-space: nowrap;
+  }
+
+  .brand-title span {
+    font-weight: 500;
+    color: var(--studio-ink-3);
+  }
+
+  /* View Switcher */
+  .view-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(20, 40, 36, 0.055);
+    border: 1px solid var(--studio-border);
+    box-shadow: inset 0 1px 2px rgba(15, 28, 26, 0.04);
+    flex-wrap: wrap;
+  }
+
+  .view-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--studio-ink-2);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease;
+    white-space: nowrap;
+  }
+
+  .view-btn:hover {
+    color: var(--studio-ink);
+    background: rgba(255, 255, 255, 0.55);
+  }
+
+  .view-btn[aria-pressed="true"] {
+    background: #FFFFFF;
+    color: var(--studio-teal-deep);
+    box-shadow: 0 2px 8px rgba(15, 28, 26, 0.09), 0 0 0 1px rgba(14, 90, 88, 0.12);
+  }
+
+  /* Global Control Bar */
+  .control-bar {
+    border-top: 1px solid rgba(20, 40, 36, 0.06);
+    background: rgba(255, 255, 255, 0.42);
+  }
+
+  .control-bar-inner {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 7px 24px 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--studio-ink-3);
+    margin-right: 1px;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(20, 40, 36, 0.055);
+    border: 1px solid var(--studio-border);
+  }
+
+  .seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--studio-ink-2);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    white-space: nowrap;
+  }
+
+  .seg-btn:hover {
+    color: var(--studio-ink);
+  }
+
+  .seg-btn[aria-pressed="true"] {
+    background: var(--studio-teal);
+    color: #FFFFFF;
+    box-shadow: 0 2px 6px rgba(14, 90, 88, 0.24);
+  }
+
+  .ctrl-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .ctrl-select {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid var(--studio-border-strong);
+    background: var(--studio-surface-strong);
+    color: var(--studio-ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 28px 5px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(15, 28, 26, 0.04), inset 0 1px 0 #FFFFFF;
+  }
+
+  .ctrl-select-wrap svg {
+    position: absolute;
+    right: 8px;
+    pointer-events: none;
+    color: var(--studio-ink-3);
+  }
+
+  .toggle-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--studio-border-strong);
+    background: var(--studio-surface-strong);
+    color: var(--studio-ink-2);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 160ms ease;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(15, 28, 26, 0.04), inset 0 1px 0 #FFFFFF;
+  }
+
+  .toggle-pill .pill-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(20, 40, 36, 0.24);
+    transition: background 160ms ease, box-shadow 160ms ease;
+  }
+
+  .toggle-pill[aria-pressed="true"] {
+    background: var(--studio-amber-soft);
+    border-color: rgba(201, 106, 5, 0.42);
+    color: #824400;
+  }
+
+  .toggle-pill[aria-pressed="true"] .pill-dot {
+    background: var(--studio-amber);
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.22);
+  }
+
+  .toggle-pill.is-teal[aria-pressed="true"] {
+    background: var(--studio-teal-soft);
+    border-color: rgba(14, 90, 88, 0.36);
+    color: var(--studio-teal-deep);
+  }
+
+  .toggle-pill.is-teal[aria-pressed="true"] .pill-dot {
+    background: var(--studio-teal);
+    box-shadow: 0 0 0 3px rgba(14, 90, 88, 0.20);
+  }
+
+  .ctrl-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--studio-border);
+  }
+
+  button:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--studio-teal);
+    outline-offset: 2px;
+  }
+
+  /* Main Stage */
+  .studio-main {
+    flex: 1;
+    width: 100%;
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 18px 24px 24px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Compare All 4 Grid */
+  .compare-view {
+    display: block;
+    width: 100%;
+  }
+
+  .compare-view[hidden],
+  .focus-view[hidden] {
+    display: none;
+  }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+    justify-items: center;
+  }
+
+  @media (max-width: 1200px) {
+    .compare-grid {
+      display: flex;
+      overflow-x: auto;
+      padding-bottom: 14px;
+      scroll-snap-type: x proximity;
+    }
+    .concept-card {
+      flex: 0 0 auto;
+      scroll-snap-align: start;
+    }
+  }
+
+  .concept-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 11px;
+    width: calc(390px * var(--compare-scale) + 14px);
+    max-width: 100%;
+  }
+
+  /* Hardware Phone Bezel wrapping exact 390x844 iframe */
+  .phone-slot {
+    position: relative;
+    width: calc(390px * var(--compare-scale) + 14px);
+    height: calc(844px * var(--compare-scale) + 14px);
+    padding: 7px;
+    border-radius: calc(44px * var(--compare-scale) + 6px);
+    background: linear-gradient(155deg, #273230 0%, #101716 55%, #1D2625 100%);
+    box-shadow:
+      var(--studio-phone-shadow),
+      inset 0 1px 1px rgba(255, 255, 255, 0.22),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+  }
+
+  .phone-slot.is-dark-concept {
+    background: linear-gradient(155deg, #2B3937 0%, #0A0F0E 55%, #1E2A28 100%);
+    box-shadow:
+      0 30px 64px -20px rgba(7, 15, 14, 0.42),
+      0 0 0 1px rgba(102, 199, 191, 0.16),
+      inset 0 1px 1px rgba(255, 255, 255, 0.20);
+  }
+
+  .phone-viewport {
+    position: relative;
+    width: calc(390px * var(--compare-scale));
+    height: calc(844px * var(--compare-scale));
+    border-radius: calc(38px * var(--compare-scale));
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .phone-slot.is-dark-concept .phone-viewport {
+    background: #0D1211;
+  }
+
+  .phone-iframe {
+    width: 390px;
+    height: 844px;
+    border: 0;
+    display: block;
+    transform-origin: top left;
+    transform: scale(var(--compare-scale));
+    background: transparent;
+  }
+
+  /* Concept Caption Card below each phone */
+  .concept-meta {
+    width: 100%;
+    padding: 11px 13px 10px;
+    border-radius: 16px;
+    background: var(--studio-surface);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--studio-border);
+    box-shadow: var(--studio-shadow), inset 0 1px 0 var(--studio-bevel);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .concept-meta-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .concept-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .concept-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  }
+
+  .concept-name {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--studio-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .concept-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(14, 90, 88, 0.09);
+    color: var(--studio-teal-deep);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .concept-rationale {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.42;
+    color: var(--studio-ink-2);
+    min-height: 34px;
+  }
+
+  .concept-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 2px;
+  }
+
+  .btn-focus {
+    appearance: none;
+    border: none;
+    background: var(--studio-teal);
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 3px 10px -2px rgba(14, 90, 88, 0.34);
+    transition: background 150ms ease, transform 120ms ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .btn-focus:hover {
+    background: var(--studio-teal-deep);
+  }
+
+  .btn-focus:active {
+    transform: translateY(1px);
+  }
+
+  .link-standalone {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--studio-ink-2);
+    text-decoration: none;
+    padding: 5px 8px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: color 150ms ease, background 150ms ease;
+    white-space: nowrap;
+  }
+
+  .link-standalone:hover {
+    color: var(--studio-teal-deep);
+    background: rgba(14, 90, 88, 0.08);
+  }
+
+  /* Single Focus Mode */
+  .focus-view {
+    display: grid;
+    grid-template-columns: auto minmax(340px, 600px);
+    gap: 36px;
+    align-items: start;
+    justify-content: center;
+    padding: 8px 0 24px;
+  }
+
+  @media (max-width: 960px) {
+    .focus-view {
+      grid-template-columns: 1fr;
+      justify-items: center;
+      gap: 24px;
+    }
+  }
+
+  .focus-phone-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    position: sticky;
+    top: 122px;
+  }
+
+  @media (max-width: 960px) {
+    .focus-phone-col {
+      position: static;
+    }
+  }
+
+  .focus-phone-slot {
+    width: calc(390px * var(--focus-scale) + 18px);
+    height: calc(844px * var(--focus-scale) + 18px);
+    padding: 9px;
+    border-radius: calc(46px * var(--focus-scale) + 6px);
+    background: linear-gradient(155deg, #273230 0%, #101716 55%, #1D2625 100%);
+    box-shadow:
+      0 36px 72px -24px rgba(15, 28, 26, 0.34),
+      0 12px 28px -12px rgba(15, 28, 26, 0.18),
+      inset 0 1px 1px rgba(255, 255, 255, 0.24);
+  }
+
+  .focus-phone-slot.is-dark-concept {
+    background: linear-gradient(155deg, #2B3937 0%, #0A0F0E 55%, #1E2A28 100%);
+    box-shadow:
+      0 38px 76px -22px rgba(6, 14, 13, 0.50),
+      0 0 0 1px rgba(102, 199, 191, 0.18),
+      inset 0 1px 1px rgba(255, 255, 255, 0.20);
+  }
+
+  .focus-phone-viewport {
+    width: calc(390px * var(--focus-scale));
+    height: calc(844px * var(--focus-scale));
+    border-radius: calc(38px * var(--focus-scale));
+    overflow: hidden;
+    background: #FFFFFF;
+  }
+
+  .focus-phone-slot.is-dark-concept .focus-phone-viewport {
+    background: #0D1211;
+  }
+
+  .focus-iframe {
+    width: 390px;
+    height: 844px;
+    border: 0;
+    display: block;
+    transform-origin: top left;
+    transform: scale(var(--focus-scale));
+  }
+
+  .focus-phone-caption {
+    font-size: 12px;
+    color: var(--studio-ink-3);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Spec Panel in Focus Mode */
+  .spec-panel {
+    width: 100%;
+    padding: 24px 26px;
+    border-radius: 24px;
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.88), rgba(252, 250, 246, 0.72));
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+    border: 1px solid var(--studio-border);
+    box-shadow: var(--studio-shadow), inset 0 1px 0 var(--studio-bevel);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .spec-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--studio-border);
+  }
+
+  .spec-eyebrow-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .spec-eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--studio-teal);
+  }
+
+  .spec-title {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    color: var(--studio-ink);
+  }
+
+  .spec-subtitle {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--studio-ink-2);
+  }
+
+  .spec-nav-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+  }
+
+  .spec-action-btn {
+    appearance: none;
+    border: 1px solid var(--studio-border-strong);
+    background: #FFFFFF;
+    color: var(--studio-ink);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 150ms ease;
+    box-shadow: 0 1px 3px rgba(15, 28, 26, 0.05);
+  }
+
+  .spec-action-btn:hover {
+    border-color: rgba(14, 90, 88, 0.35);
+    color: var(--studio-teal-deep);
+    background: rgba(255, 255, 255, 0.96);
+  }
+
+  .spec-action-btn.primary {
+    background: var(--studio-teal);
+    border-color: var(--studio-teal);
+    color: #FFFFFF;
+  }
+
+  .spec-action-btn.primary:hover {
+    background: var(--studio-teal-deep);
+    color: #FFFFFF;
+  }
+
+  .spec-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .spec-section h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--studio-ink-3);
+  }
+
+  .spec-section p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.56;
+    color: var(--studio-ink);
+  }
+
+  .spec-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .spec-list li {
+    position: relative;
+    padding-left: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--studio-ink-2);
+  }
+
+  .spec-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--studio-teal);
+  }
+
+  .spec-list.is-tradeoffs li::before {
+    background: var(--studio-amber);
+  }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+  }
+
+  .swatch-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--studio-border);
+  }
+
+  .swatch-chip {
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  }
+
+  .swatch-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .swatch-name {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--studio-ink);
+  }
+
+  .swatch-hex {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--studio-ink-3);
+  }
+
+  .token-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  @media (max-width: 600px) {
+    .token-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .token-box {
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: rgba(20, 40, 36, 0.035);
+    border: 1px solid rgba(20, 40, 36, 0.07);
+  }
+
+  .token-key {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--studio-ink-3);
+    margin-bottom: 3px;
+  }
+
+  .token-val {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--studio-ink);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .spec-code-note {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(14, 90, 88, 0.055);
+    border: 1px solid rgba(14, 90, 88, 0.14);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--studio-ink);
+  }
+
+  .spec-code-note code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.8);
+    border: 1px solid rgba(14, 90, 88, 0.14);
+    color: var(--studio-teal-deep);
+  }
+
+  /* Subtle footer note */
+  .studio-footer {
+    max-width: 1720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0 24px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11.5px;
+    color: var(--studio-ink-3);
+  }
+
+  .studio-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.65);
+    border: 1px solid var(--studio-border);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--studio-ink-2);
+  }
+</style>
+</head>
+<body>
+<div class="ambient-canvas" aria-hidden="true"></div>
+
+<div class="studio-shell">
+  <header class="studio-chrome">
+    <div class="studio-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0-6 6v3a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6Z"/>
+            <path d="M19 11a7 7 0 0 1-14 0"/>
+            <path d="M12 18v3"/>
+          </svg>
+        </div>
+        <h1 class="brand-title">Saathi <span>— Liquid-Glass Wireframe Studio</span></h1>
+      </div>
+
+      <nav class="view-switcher" aria-label="View mode">
+        <button type="button" class="view-btn" data-view="compare" aria-pressed="true">Compare All 4</button>
+        <button type="button" class="view-btn" data-view="1" aria-pressed="false">1. Warm Alabaster</button>
+        <button type="button" class="view-btn" data-view="2" aria-pressed="false">2. Obsidian Mist</button>
+        <button type="button" class="view-btn" data-view="3" aria-pressed="false">3. Bento Clarity</button>
+        <button type="button" class="view-btn" data-view="4" aria-pressed="false">4. Ambient Stage</button>
+      </nav>
+    </div>
+
+    <div class="control-bar" role="region" aria-label="Global wireframe controls">
+      <div class="control-bar-inner">
+        <div class="ctrl-group">
+          <span class="ctrl-label">Screen</span>
+          <div class="seg-group" role="group" aria-label="Screen switcher">
+            <button type="button" class="seg-btn" data-screen="home" aria-pressed="true">Home</button>
+            <button type="button" class="seg-btn" data-screen="skylive" aria-pressed="false">SkyLive</button>
+            <button type="button" class="seg-btn" data-screen="overlay" aria-pressed="false">App Overlay</button>
+            <button type="button" class="seg-btn" data-screen="privacy" aria-pressed="false">Privacy Shield</button>
+            <button type="button" class="seg-btn" data-screen="settings" aria-pressed="false">Settings</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <button type="button" class="toggle-pill" id="ctrl-skeleton" aria-pressed="false">
+            <span class="pill-dot" aria-hidden="true"></span>
+            Skeleton Loading
+          </button>
+
+          <span class="ctrl-divider" aria-hidden="true"></span>
+
+          <label class="ctrl-label" for="ctrl-state">State</label>
+          <div class="ctrl-select-wrap">
+            <select id="ctrl-state" class="ctrl-select" aria-label="Runtime state">
+              <option value="idle">idle</option>
+              <option value="listening" selected>listening</option>
+              <option value="understanding">understanding</option>
+              <option value="speaking">speaking</option>
+              <option value="waiting">waiting</option>
+              <option value="reconnecting">reconnecting</option>
+              <option value="privacy">privacy</option>
+              <option value="completed">completed</option>
+            </select>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6"/>
+            </svg>
+          </div>
+
+          <span class="ctrl-divider" aria-hidden="true"></span>
+
+          <span class="ctrl-label">Font</span>
+          <div class="seg-group" role="group" aria-label="Font scale">
+            <button type="button" class="seg-btn" data-font="100" aria-pressed="true">100%</button>
+            <button type="button" class="seg-btn" data-font="150" aria-pressed="false">150%</button>
+            <button type="button" class="seg-btn" data-font="200" aria-pressed="false">200%</button>
+          </div>
+
+          <span class="ctrl-divider" aria-hidden="true"></span>
+
+          <button type="button" class="toggle-pill is-teal" id="ctrl-motion" aria-pressed="false">
+            <span class="pill-dot" aria-hidden="true"></span>
+            Reduced Motion
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio-main">
+    <!-- Compare All 4 Mode -->
+    <section class="compare-view" id="compare-view" aria-label="Compare all 4 wireframe concepts">
+      <div class="compare-grid" id="compare-grid"></div>
+    </section>
+
+    <!-- Single Focus Mode -->
+    <section class="focus-view" id="focus-view" hidden aria-label="Focused wireframe concept">
+      <div class="focus-phone-col">
+        <div class="focus-phone-slot" id="focus-phone-slot">
+          <div class="focus-phone-viewport">
+            <iframe class="focus-iframe" id="focus-iframe" title="Focused concept preview" src="concepts/concept1_alabaster.html"></iframe>
+          </div>
+        </div>
+        <div class="focus-phone-caption">
+          <span>390 × 844 interactive frame</span>
+          <span aria-hidden="true">·</span>
+          <span id="focus-scale-label">100%</span>
+        </div>
+      </div>
+
+      <article class="spec-panel" id="spec-panel" aria-live="polite"></article>
+    </section>
+  </main>
+
+  <footer class="studio-footer">
+    <span>Interactive prototypes · Click inside any phone frame, or use the global bar to broadcast states simultaneously.</span>
+    <span class="studio-status-pill" id="status-pill">home · listening · 100%</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const CONCEPTS = [
+    {
+      id: '1',
+      title: 'Warm Alabaster Glass',
+      shortTitle: 'Warm Alabaster',
+      badge: 'Light Spatial',
+      dark: false,
+      file: 'concepts/concept1_alabaster.html',
+      dotColor: 'linear-gradient(135deg, #FAF6EE 0%, #7EC8BE 55%, #0E5A58 100%)',
+      rationale: 'Soft ivory frosted layers with eucalyptus-teal depth and crisp specular bevels — familiar, calm, and high-contrast in daylight.',
+      personality: 'Calm, welcoming spatial glass anchored on warm alabaster ivory (#FAF6EE). Feels like frosted morning light over handmade paper rather than cold futuristic chrome.',
+      swatches: [
+        { name: 'Alabaster Base', hex: '#FAF6EE' },
+        { name: 'Primary Teal', hex: '#0E5A58' },
+        { name: 'Eucalyptus', hex: '#7EC8BE' },
+        { name: 'Guidance Amber', hex: '#D97706' },
+        { name: 'Primary Ink', hex: '#14201E' }
+      ],
+      tokens: [
+        { key: 'Glass Surface', val: 'linear-gradient(145deg, rgba(255,255,255,.74), rgba(255,253,249,.48))' },
+        { key: 'Backdrop Filter', val: 'blur(24px) saturate(180%)' },
+        { key: 'Bevel & Rim', val: 'inset 0 1px 0 rgba(255,255,255,.92), border-top .90' },
+        { key: 'Spring Curve', val: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      ],
+      olderUsers: [
+        'Warm ivory canvas eliminates harsh blue-white glare while keeping body text contrast strong (#14201E on alabaster).',
+        'Distinct frosted hierarchy makes primary voice action and everyday example chips immediately scannable.',
+        'Gentle spring easing and warm amber guidance rings draw attention without startling pulses.',
+        'Scales cleanly to 200% font scale by stacking tight horizontal pairs into generous vertical rows.'
+      ],
+      tradeoffs: [
+        'Translucent glass shadows are subtle; on low-brightness outdoor screens, borders must stay crisper than on OLED displays.',
+        'Continuous backdrop blur over animated caustic orbs adds modest GPU cost on older budget Android hardware.'
+      ],
+      androidNotes: 'Map the frosted cards to Compose surfaces using <code>RenderEffect.createBlurEffect(24.dp, 24.dp, Shader.TileMode.CLAMP)</code> on API 31+ (with opaque warm-white 92% fallback for API 26–30). Layer a <code>1.dp</code> vertical gradient border (<code>White.copy(0.9f)</code> to <code>Teal.copy(0.12f)</code>) for the specular bevel, use Material 3 <code>ColorScheme.lightColorScheme(background = #FAF6EE, primary = #0E5A58, tertiary = #D97706)</code>, and drive animated caustic pools with a single low-resolution shader or pre-rendered blurred bitmap to keep 60 fps on mid-range phones.'
+    },
+    {
+      id: '2',
+      title: 'Obsidian Mist',
+      shortTitle: 'Obsidian Mist',
+      badge: 'Dark Smoked',
+      dark: true,
+      file: 'concepts/concept2_obsidian.html',
+      dotColor: 'linear-gradient(135deg, #0D1211 0%, #2DD4BF 65%, #F5B041 100%)',
+      rationale: 'Smoked dark glass floating over seafoam and molten-amber caustics — gentle on eyes at night with unmistakable active-state luminance.',
+      personality: 'Serene, low-glare evening atmosphere built on obsidian charcoal (#0D1211) illuminated by slow-drifting seafoam, emerald, and molten-amber light pools.',
+      swatches: [
+        { name: 'Obsidian Base', hex: '#0D1211' },
+        { name: 'Seafoam CTA', hex: '#66C7BF' },
+        { name: 'Molten Amber', hex: '#F5B041' },
+        { name: 'Ivory Ink', hex: '#F2F5F4' },
+        { name: 'Muted Sage', hex: '#A9B8B4' }
+      ],
+      tokens: [
+        { key: 'Glass Surface', val: 'Smoked rgba(18, 28, 26, .62) with specular top bevel' },
+        { key: 'Backdrop Filter', val: 'blur(26px) saturate(190%)' },
+        { key: 'CTA Contrast', val: '#66C7BF fill with #091816 ink' },
+        { key: 'Ambient Pools', val: 'Teal #2DD4BF · Emerald #0F766E · Amber #F59E0B' }
+      ],
+      olderUsers: [
+        'Reduces eye strain dramatically during late-evening or dimly lit bedroom use on OLED screens.',
+        'Luminous seafoam primary buttons and molten-amber focus rings stand out effortlessly against deep obsidian.',
+        'High-clarity ivory text (#F2F5F4) avoids muddy grey-on-black legibility traps.',
+        'Includes generous >= 48px touch targets and >= 60px live voice controls with unambiguous iconography.'
+      ],
+      tradeoffs: [
+        'Dark-only UI can be harder for users with astigmatism or cataracts in bright outdoor sunlight.',
+        'Requires careful contrast auditing whenever a light third-party app sits behind the App Overlay.'
+      ],
+      androidNotes: 'Ideal as Saathi’s **automatic dark theme** counterpart to Warm Alabaster or Bento Clarity. Use Compose <code>darkColorScheme(background = #0D1211, primary = #66C7BF, onPrimary = #091816, tertiary = #F5B041)</code>. Apply <code>RenderEffect.createBlurEffect</code> (26.dp) tinted with <code>Color(0xFF101C1A).copy(alpha = 0.64f)</code>, draw rim highlights with <code>Brush.linearGradient</code>, and disable blur/caustic drift automatically when <code>PowerManager.isPowerSaveMode</code> or <code>ANIMATOR_DURATION_SCALE == 0</code>.'
+    },
+    {
+      id: '3',
+      title: 'Bento Clarity',
+      shortTitle: 'Bento Clarity',
+      badge: 'Editorial Grid',
+      dark: false,
+      file: 'concepts/concept3_bento.html',
+      dotColor: 'linear-gradient(135deg, #FFFFFF 0%, #F3F5F4 45%, #0E5A58 100%)',
+      rationale: 'Structured porcelain Bento tiles paired with a floating frosted voice dock — highest scannability and clearest visual boundaries.',
+      personality: 'Crisp, structured editorial minimalism on warm stone (#F3F5F4). Solid porcelain Bento cards carry everyday content while Liquid Glass is reserved specifically for floating navigation and voice controls.',
+      swatches: [
+        { name: 'Warm Stone', hex: '#F3F5F4' },
+        { name: 'Porcelain Tile', hex: '#FFFFFF' },
+        { name: 'Botanical Teal', hex: '#0E5A58' },
+        { name: 'Guidance Amber', hex: '#D97706' },
+        { name: 'OK Emerald', hex: '#0E6B4F' }
+      ],
+      tokens: [
+        { key: 'Glass Reserve', val: 'Hero dock & bottom capsule nav only (selective frost)' },
+        { key: 'Glass Fill', val: 'linear-gradient(155deg, rgba(255,255,255,.84), rgba(247,250,249,.64))' },
+        { key: 'Tile Shadow', val: '0 8px 24px rgba(21,32,30,.045), inset 0 1px 0 .92' },
+        { key: 'Nav Pill', val: 'Sliding capsule indicator, 52px min tap targets' }
+      ],
+      olderUsers: [
+        'Clearest figure-ground separation of all 4 concepts: solid porcelain cards are effortlessly legible even in direct sunlight.',
+        'Reserving glass strictly for floating chrome teaches a consistent mental model ("if it floats, it controls Saathi").',
+        'Structured Bento layout chunks choices cleanly so older eyes do not scan a sea of overlapping blur.',
+        'Highest performance safety margin on affordable Android devices because few regions blur simultaneously.'
+      ],
+      tradeoffs: [
+        'Feels slightly more structured and utilitarian than the airy spatial magic of Warm Alabaster or Ambient Stage.',
+        'Tighter tile rhythm needs deliberate single-column collapse rules at 200% font scale to avoid cramped cards.'
+      ],
+      androidNotes: 'Easiest and most reliable concept to ship cleanly across Android 8–15 in Jetpack Compose. Build content tiles with opaque Material 3 <code>Surface</code> (<code>RoundedCornerShape(22.dp)</code>, crisp <code>BorderStroke(1.dp, ...)</code>, subtle elevation) and reserve <code>RenderEffect</code> blur exclusively for the floating bottom capsule bar and SkyLive dock. On API < 31, swap the dock fill to 94% translucent porcelain with zero visual breakage. Animate the active nav capsule using <code>animateDpAsState</code> with spring physics.'
+    },
+    {
+      id: '4',
+      title: 'Ambient Voice Stage',
+      shortTitle: 'Ambient Stage',
+      badge: 'Fluid Halo',
+      dark: false,
+      file: 'concepts/concept4_stage.html',
+      dotColor: 'linear-gradient(135deg, #F4F9F8 0%, #2AA89B 55%, #D97706 100%)',
+      rationale: 'Full-bleed state-reactive halo stage where color, frost, and motion shift gently with listening, speaking, privacy, and completion.',
+      personality: 'Expressive voice-first sanctuary that turns the entire screen into a living ambient stage. Subtle color shifts communicate Saathi’s exact state peripherally before the user even reads a word.',
+      swatches: [
+        { name: 'Daylight Mist', hex: '#F4F9F8' },
+        { name: 'Stage Sage', hex: '#0E5A58' },
+        { name: 'Fluid Aqua', hex: '#2AA89B' },
+        { name: 'State Amber', hex: '#D97706' },
+        { name: 'Shield Slate', hex: '#3B5270' }
+      ],
+      tokens: [
+        { key: 'Stage Palette', val: '--bg-a #F4F9F8 · --bg-b #FAF7F1 · --bg-c #EFF5F4' },
+        { key: 'Sheet Glass', val: 'linear-gradient(180deg, rgba(255,255,255,.82), rgba(255,253,249,.66))' },
+        { key: 'Pill Elevation', val: '0 4px 16px rgba(14,48,46,.07), inset 0 1px 0 .94' },
+        { key: 'State Reactive', val: '8 full-bleed color/halo moods driven by live state' }
+      ],
+      olderUsers: [
+        'Huge, unmistakable central voice halo removes hunting for small controls — one calm focal point.',
+        'Peripheral color moods (aqua, sage, amber, shield slate) reinforce status without requiring fast reading.',
+        'Anchored bottom glass sheet keeps controls reachable by thumb near the bottom edge of large phones.',
+        'Soft daylight tint balances warmth with crisp dark-teal ink (#142221) across state transitions.'
+      ],
+      tradeoffs: [
+        'Full-screen state tinting demands extra contrast testing across all 8 runtime states (especially waiting/reconnecting amber).',
+        'Less information density on Home — users who prefer seeing all quick actions as distinct cards may appreciate Bento Clarity more.'
+      ],
+      androidNotes: 'Render the ambient stage background using an <code>AGSL RuntimeShader</code> on API 33+ (fallback: smoothly cross-faded radial gradients via <code>animateColorAsState</code> on Canvas). Drive the morphing voice halo from real microphone/TTS amplitude RMS values damped with a low-pass filter so motion feels calm rather than jittery. Keep the bottom caption/control sheet as a Material 3 frosted surface with <code>RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)</code> and respect <code>Settings.Global.ANIMATOR_DURATION_SCALE</code> for reduced motion.'
+    }
+  ];
+
+  const VALID_SCREENS = ['home', 'skylive', 'overlay', 'privacy', 'settings'];
+  const VALID_STATES = ['idle', 'listening', 'understanding', 'speaking', 'waiting', 'reconnecting', 'privacy', 'completed'];
+  const VALID_FONTS = ['100', '150', '200'];
+
+  const params = new URLSearchParams(window.location.search);
+
+  const studioState = {
+    view: ['compare', '1', '2', '3', '4'].includes(params.get('view')) ? params.get('view') : 'compare',
+    screen: VALID_SCREENS.includes(params.get('screen')) ? params.get('screen') : 'home',
+    skeleton: params.get('skeleton') === '1' || params.get('skeleton') === 'true',
+    state: VALID_STATES.includes(params.get('state')) ? params.get('state') : 'listening',
+    fontScale: VALID_FONTS.includes(params.get('fontScale')) ? Number(params.get('fontScale')) : 100,
+    reducedMotion: params.get('reducedMotion') === '1' || params.get('reducedMotion') === 'true'
+  };
+
+  // DOM references
+  const compareView = document.getElementById('compare-view');
+  const compareGrid = document.getElementById('compare-grid');
+  const focusView = document.getElementById('focus-view');
+  const focusPhoneSlot = document.getElementById('focus-phone-slot');
+  const focusIframe = document.getElementById('focus-iframe');
+  const focusScaleLabel = document.getElementById('focus-scale-label');
+  const specPanel = document.getElementById('spec-panel');
+  const stateSelect = document.getElementById('ctrl-state');
+  const skeletonBtn = document.getElementById('ctrl-skeleton');
+  const motionBtn = document.getElementById('ctrl-motion');
+  const statusPill = document.getElementById('status-pill');
+
+  // Build 4 compare cards
+  const compareIframes = [];
+  CONCEPTS.forEach((c) => {
+    const card = document.createElement('section');
+    card.className = 'concept-card';
+    card.setAttribute('aria-label', `${c.id}. ${c.title}`);
+
+    card.innerHTML = `
+      <div class="phone-slot ${c.dark ? 'is-dark-concept' : ''}">
+        <div class="phone-viewport">
+          <iframe
+            class="phone-iframe"
+            id="compare-iframe-${c.id}"
+            title="Concept ${c.id}: ${c.title}"
+            src="${c.file}"
+          ></iframe>
+        </div>
+      </div>
+      <div class="concept-meta">
+        <div class="concept-meta-top">
+          <div class="concept-name-wrap">
+            <span class="concept-swatch" style="background:${c.dotColor};" aria-hidden="true"></span>
+            <h2 class="concept-name">${c.id}. ${c.title}</h2>
+          </div>
+          <span class="concept-tag">${c.badge}</span>
+        </div>
+        <p class="concept-rationale">${c.rationale}</p>
+        <div class="concept-actions">
+          <button type="button" class="btn-focus" data-focus="${c.id}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+            </svg>
+            Focus
+          </button>
+          <a class="link-standalone" href="${c.file}" target="_blank" rel="noopener">
+            Open standalone
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7M8 7h9v9"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+    `;
+
+    compareGrid.appendChild(card);
+    const iframe = card.querySelector('iframe');
+    iframe.addEventListener('load', () => sendCtrlToIframe(iframe));
+    compareIframes.push(iframe);
+  });
+
+  focusIframe.addEventListener('load', () => sendCtrlToIframe(focusIframe));
+
+  function getPayload() {
+    return {
+      type: 'saathi_wireframe_ctrl',
+      screen: studioState.screen,
+      skeleton: studioState.skeleton,
+      state: studioState.state,
+      reducedMotion: studioState.reducedMotion,
+      fontScale: studioState.fontScale
+    };
+  }
+
+  function sendCtrlToIframe(iframe) {
+    if (!iframe || !iframe.contentWindow) return;
+    try {
+      iframe.contentWindow.postMessage(getPayload(), '*');
+    } catch (_) {
+      // Ignore transient frame init issues
+    }
+  }
+
+  function broadcast() {
+    compareIframes.forEach(sendCtrlToIframe);
+    sendCtrlToIframe(focusIframe);
+    updateStatusPill();
+  }
+
+  function updateStatusPill() {
+    const parts = [
+      studioState.screen,
+      studioState.state,
+      `${studioState.fontScale}%`
+    ];
+    if (studioState.skeleton) parts.push('skeleton');
+    if (studioState.reducedMotion) parts.push('reduced-motion');
+    statusPill.textContent = parts.join(' · ');
+  }
+
+  function syncToolbarUI() {
+    document.querySelectorAll('.view-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.view === studioState.view));
+    });
+    document.querySelectorAll('[data-screen]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.screen === studioState.screen));
+    });
+    document.querySelectorAll('[data-font]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.font) === studioState.fontScale));
+    });
+    stateSelect.value = studioState.state;
+    skeletonBtn.setAttribute('aria-pressed', String(studioState.skeleton));
+    motionBtn.setAttribute('aria-pressed', String(studioState.reducedMotion));
+    updateStatusPill();
+  }
+
+  function renderSpecPanel(concept) {
+    const idx = CONCEPTS.findIndex((c) => c.id === concept.id);
+    const prev = CONCEPTS[(idx + CONCEPTS.length - 1) % CONCEPTS.length];
+    const next = CONCEPTS[(idx + 1) % CONCEPTS.length];
+
+    const swatchesHtml = concept.swatches.map((s) => `
+      <div class="swatch-item">
+        <span class="swatch-chip" style="background:${s.hex};" aria-hidden="true"></span>
+        <div class="swatch-text">
+          <span class="swatch-name">${s.name}</span>
+          <span class="swatch-hex">${s.hex}</span>
+        </div>
+      </div>
+    `).join('');
+
+    const tokensHtml = concept.tokens.map((t) => `
+      <div class="token-box">
+        <div class="token-key">${t.key}</div>
+        <div class="token-val">${t.val}</div>
+      </div>
+    `).join('');
+
+    const fitsHtml = concept.olderUsers.map((item) => `<li>${item}</li>`).join('');
+    const tradeoffsHtml = concept.tradeoffs.map((item) => `<li>${item}</li>`).join('');
+
+    specPanel.innerHTML = `
+      <div class="spec-header">
+        <div class="spec-eyebrow-row">
+          <span class="spec-eyebrow">Concept ${concept.id} of 4 · ${concept.badge}</span>
+          <button type="button" class="spec-action-btn" data-back-compare>Compare All 4</button>
+        </div>
+        <h2 class="spec-title">${concept.title}</h2>
+        <p class="spec-subtitle">${concept.rationale}</p>
+        <div class="spec-nav-row">
+          <a class="spec-action-btn primary" href="${concept.file}" target="_blank" rel="noopener">
+            Open standalone
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7M8 7h9v9"/>
+            </svg>
+          </a>
+          <button type="button" class="spec-action-btn" data-jump="${prev.id}">Prev: ${prev.shortTitle}</button>
+          <button type="button" class="spec-action-btn" data-jump="${next.id}">Next: ${next.shortTitle}</button>
+        </div>
+      </div>
+
+      <section class="spec-section">
+        <h3>Visual Personality</h3>
+        <p>${concept.personality}</p>
+        <div class="swatch-grid">${swatchesHtml}</div>
+      </section>
+
+      <section class="spec-section">
+        <h3>Glass &amp; Motion Tokens</h3>
+        <div class="token-grid">${tokensHtml}</div>
+      </section>
+
+      <section class="spec-section">
+        <h3>Why It Fits Older Users</h3>
+        <ul class="spec-list">${fitsHtml}</ul>
+      </section>
+
+      <section class="spec-section">
+        <h3>Tradeoffs</h3>
+        <ul class="spec-list is-tradeoffs">${tradeoffsHtml}</ul>
+      </section>
+
+      <section class="spec-section">
+        <h3>Android Material 3 &amp; RenderEffect Notes</h3>
+        <div class="spec-code-note">${concept.androidNotes}</div>
+      </section>
+    `;
+
+    specPanel.querySelector('[data-back-compare]').addEventListener('click', () => setView('compare'));
+    specPanel.querySelectorAll('[data-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => setView(btn.dataset.jump));
+    });
+  }
+
+  function updateScales() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Fit 4 phones cleanly on 1440-1680px desktops without horizontal scrolling
+    let compareScale = 0.80;
+    if (vw >= 1200) {
+      const availW = Math.min(vw, 1720) - 48 - 60; // padding + 3 gaps of 20px
+      const byWidth = (availW / 4 - 14) / 390;
+      const byHeight = (vh - 118 - 32 - 150 - 14) / 844; // chrome + padding + caption + footer
+      compareScale = Math.max(0.64, Math.min(0.84, Math.min(byWidth, byHeight)));
+    } else {
+      compareScale = 0.72;
+    }
+    document.documentElement.style.setProperty('--compare-scale', compareScale.toFixed(4));
+
+    // Focus phone scale: crisp 1:1 when room allows, softly fitted on shorter laptops
+    const focusByHeight = (vh - 170) / 844;
+    const focusScale = Math.max(0.76, Math.min(1.0, focusByHeight));
+    document.documentElement.style.setProperty('--focus-scale', focusScale.toFixed(4));
+    focusScaleLabel.textContent = `${Math.round(focusScale * 100)}%`;
+  }
+
+  function setView(view) {
+    studioState.view = view;
+    if (view === 'compare') {
+      compareView.hidden = false;
+      focusView.hidden = true;
+    } else {
+      const concept = CONCEPTS.find((c) => c.id === view) || CONCEPTS[0];
+      compareView.hidden = true;
+      focusView.hidden = false;
+      focusPhoneSlot.classList.toggle('is-dark-concept', concept.dark);
+      if (focusIframe.getAttribute('src') !== concept.file) {
+        focusIframe.setAttribute('src', concept.file);
+      } else {
+        sendCtrlToIframe(focusIframe);
+      }
+      focusIframe.setAttribute('title', `Focused preview: Concept ${concept.id} ${concept.title}`);
+      renderSpecPanel(concept);
+    }
+    syncToolbarUI();
+    updateScales();
+  }
+
+  // Event wiring
+  document.querySelectorAll('.view-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  compareGrid.addEventListener('click', (e) => {
+    const focusBtn = e.target.closest('[data-focus]');
+    if (focusBtn) setView(focusBtn.dataset.focus);
+  });
+
+  document.querySelectorAll('[data-screen]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      studioState.screen = btn.dataset.screen;
+      syncToolbarUI();
+      broadcast();
+    });
+  });
+
+  document.querySelectorAll('[data-font]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      studioState.fontScale = Number(btn.dataset.font);
+      syncToolbarUI();
+      broadcast();
+    });
+  });
+
+  stateSelect.addEventListener('change', (e) => {
+    studioState.state = e.target.value;
+    syncToolbarUI();
+    broadcast();
+  });
+
+  skeletonBtn.addEventListener('click', () => {
+    studioState.skeleton = !studioState.skeleton;
+    syncToolbarUI();
+    broadcast();
+  });
+
+  motionBtn.addEventListener('click', () => {
+    studioState.reducedMotion = !studioState.reducedMotion;
+    syncToolbarUI();
+    broadcast();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.key === '0' || (e.key === 'Escape' && studioState.view !== 'compare')) {
+      setView('compare');
+    } else if (['1', '2', '3', '4'].includes(e.key)) {
+      setView(e.key);
+    }
+  });
+
+  window.addEventListener('resize', updateScales);
+
+  // Initialize
+  updateScales();
+  syncToolbarUI();
+  setView(studioState.view);
+})();
+</script>
+</body>
+</html>

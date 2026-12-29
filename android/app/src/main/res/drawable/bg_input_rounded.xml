@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/token_disabled_bg" />
+            <stroke
+                android:width="@dimen/stroke_hairline"
+                android:color="@color/token_outline" />
+            <corners android:radius="@dimen/radius_input" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/token_surface" />
+            <stroke
+                android:width="@dimen/stroke_focus"
+                android:color="@color/token_focus_ring" />
+            <corners android:radius="@dimen/radius_input" />
+        </shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/token_surface" />
+            <stroke
+                android:width="@dimen/stroke_hairline"
+                android:color="@color/token_primary" />
+            <corners android:radius="@dimen/radius_input" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/token_glass_pill_bg" />
+            <stroke
+                android:width="@dimen/stroke_hairline"
+                android:color="@color/token_outline_strong" />
+            <corners android:radius="@dimen/radius_input" />
+        </shape>
+    </item>
+</selector>

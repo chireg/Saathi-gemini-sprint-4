@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 88" width="360" height="88" role="img" aria-labelledby="elem11-title">
+  <title id="elem11-title">Saathi Custom Element — Spoken Caption Bubble</title>
+  <defs>
+    <linearGradient id="elem11-glass" x1="0" y1="0" x2="360" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#F1F8F7" stop-opacity="0.94" />
+    </linearGradient>
+    <linearGradient id="elem11-pill" x1="20" y1="16" x2="96" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#2AA89B" />
+    </linearGradient>
+  </defs>
+  <rect x="6" y="8" width="348" height="72" rx="22" fill="url(#elem11-glass)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.6" />
+  <!-- Speaking Amber pulse dot + Step badge -->
+  <circle cx="28" cy="28" r="8" fill="#F5B041" fill-opacity="0.24" />
+  <circle cx="28" cy="28" r="4.5" fill="#D97706" />
+  <rect x="44" y="17" width="82" height="22" rx="11" fill="url(#elem11-pill)" />
+  <text x="85" y="32" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#FFFFFF">Step 2 of 3</text>
+  <!-- Clear spoken instruction -->
+  <text x="20" y="61" font-family="-apple-system, sans-serif" font-size="14" font-weight="600" fill="#142221">Tap “Save Alarm” highlighted in amber.</text>
+  <!-- Replay circular button -->
+  <circle cx="322" cy="44" r="19" fill="#0E5A58" fill-opacity="0.10" stroke="#0E5A58" stroke-opacity="0.25" stroke-width="1.5" />
+  <path d="M316 44A6.5 6.5 0 1 0 318.2 39.2L315.5 41.8" fill="none" stroke="#0E5A58" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M315.5 37.5V41.8H319.8" fill="none" stroke="#0E5A58" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

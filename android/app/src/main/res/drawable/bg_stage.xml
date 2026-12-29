@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Base Daylight Mist / Nocturnal Mist Ambient Stage Gradient -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="@color/token_stage_mid"
+                android:centerY="0.55"
+                android:endColor="@color/token_stage_end"
+                android:startColor="@color/token_stage_start"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- Soft upper-left diffused caustic pool -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.22"
+                android:centerY="0.20"
+                android:endColor="@android:color/transparent"
+                android:gradientRadius="260dp"
+                android:startColor="@color/token_orb_halo"
+                android:type="radial" />
+        </shape>
+    </item>
+    <!-- Soft lower-right warm/mist diffused caustic pool -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.82"
+                android:centerY="0.40"
+                android:endColor="@android:color/transparent"
+                android:gradientRadius="240dp"
+                android:startColor="@color/token_shimmer_base"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

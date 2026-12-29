@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110" width="420" height="110" role="img" aria-labelledby="elem10-title">
+  <title id="elem10-title">Saathi Custom Element — Everyday Task Squircle Tiles</title>
+  <defs>
+    <linearGradient id="elem10-tile" x1="0" y1="0" x2="0" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF5F4" />
+    </linearGradient>
+  </defs>
+  <!-- 1: Bluetooth -->
+  <g transform="translate(12, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+    <path d="M24 21L35 32L28.5 39V17L35 24L24 35" fill="none" stroke="#0E5A58" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="43" cy="14" r="3.5" fill="#2AA89B" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Bluetooth</text>
+  </g>
+  <!-- 2: Text Size -->
+  <g transform="translate(80, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+    <path d="M16 39L22.5 19L29 39M18.5 32H26.5" fill="none" stroke="#0E5A58" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M33 39L37 26L41 39M34.5 34.5H39.5" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Text Size</text>
+  </g>
+  <!-- 3: Morning Alarm -->
+  <g transform="translate(148, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+    <circle cx="28" cy="30" r="12" fill="none" stroke="#0E5A58" stroke-width="2.4" />
+    <path d="M28 24V30L32.5 32.5" fill="none" stroke="#D97706" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M17 17L13 21M39 17L43 21" stroke="#2AA89B" stroke-width="2.4" stroke-linecap="round" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Alarm</text>
+  </g>
+  <!-- 4: Find a Photo -->
+  <g transform="translate(216, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+    <rect x="15" y="18" width="26" height="21" rx="4" fill="none" stroke="#0E5A58" stroke-width="2.3" />
+    <circle cx="23" cy="25" r="2.8" fill="#D97706" />
+    <path d="M40 35L32 27L19 39" fill="none" stroke="#2AA89B" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Photos</text>
+  </g>
+  <!-- 5: Wi-Fi -->
+  <g transform="translate(284, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+    <path d="M15 24C22.5 17.5 33.5 17.5 41 24" fill="none" stroke="#2AA89B" stroke-width="2.4" stroke-linecap="round" />
+    <path d="M20 30C24.5 26 31.5 26 36 30" fill="none" stroke="#0E5A58" stroke-width="2.4" stroke-linecap="round" />
+    <circle cx="28" cy="36.5" r="3" fill="#D97706" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Wi-Fi</text>
+  </g>
+  <!-- 6: Privacy -->
+  <g transform="translate(352, 16)">
+    <rect width="56" height="56" rx="16" fill="url(#elem10-tile)" stroke="#24364E" stroke-opacity="0.22" stroke-width="1.5" />
+    <path d="M28 15L39 19.5V28.5C39 35.8 34.4 40.8 28 43C21.6 40.8 17 35.8 17 28.5V19.5L28 15Z" fill="#24364E" fill-opacity="0.14" stroke="#24364E" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="M23.5 29L26.5 32L32.5 26" fill="none" stroke="#0F6B46" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="28" y="76" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#4A5D5B">Privacy</text>
+  </g>
+</svg>

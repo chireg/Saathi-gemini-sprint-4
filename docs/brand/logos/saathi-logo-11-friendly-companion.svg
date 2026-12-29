@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="logo11-title">
+  <title id="logo11-title">Saathi Logo Option 11 — Friendly Companion</title>
+  <defs>
+    <linearGradient id="logo11-bg" x1="8" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14736F" />
+      <stop offset="100%" stop-color="#09403F" />
+    </linearGradient>
+    <linearGradient id="logo11-wave" x1="48" y1="16" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#66C7BF" />
+      <stop offset="100%" stop-color="#2AA89B" />
+    </linearGradient>
+    <linearGradient id="logo11-smile" x1="20" y1="36" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="55%" stop-color="#F5B041" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <!-- Frosted Aqua side-wave companion accent -->
+  <path d="M51.5 22C54.6 25.4 56 28.6 56 32C56 35.4 54.6 38.6 51.5 42" fill="none" stroke="url(#logo11-wave)" stroke-width="4.2" stroke-linecap="round" />
+  <path d="M56.8 18C60.2 22.2 61.6 27 61.6 32C61.6 37 60.2 41.8 56.8 46" fill="none" stroke="#66C7BF" stroke-opacity="0.52" stroke-width="3" stroke-linecap="round" />
+  <!-- Rounded squircle companion head -->
+  <rect x="6" y="10" width="43" height="44" rx="16" fill="url(#logo11-bg)" stroke="#66C7BF" stroke-opacity="0.36" stroke-width="1.4" />
+  <!-- Top frosted glass sheen -->
+  <path d="M16 14.5H39" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="2" stroke-linecap="round" />
+  <!-- Calm friendly smiling curved eyes -->
+  <path d="M16.5 29C17.8 25.6 22.2 25.6 23.5 29" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" />
+  <path d="M31.5 29C32.8 25.6 37.2 25.6 38.5 29" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" />
+  <!-- Warm glowing Amber gentle smile arc -->
+  <path d="M19.5 37.5C22.4 42.2 32.6 42.2 35.5 37.5" fill="none" stroke="url(#logo11-smile)" stroke-width="3.8" stroke-linecap="round" />
+</svg>

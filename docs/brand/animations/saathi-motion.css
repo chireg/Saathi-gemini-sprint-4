@@ -1,0 +1,419 @@
+/* ==========================================================================
+   Saathi Motion System — Wave 2 Custom Micro-Animations
+   Concept 4: Ambient Voice Stage · Calm · Accessible · Zero Purple
+   All animations honor --saathi-pace (default: 1) and fully settle under
+   @media (prefers-reduced-motion: reduce) or [data-reduced-motion="true"].
+   ========================================================================== */
+
+:root {
+  --saathi-pace: 1;
+  --saathi-ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --saathi-ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 1. Splash Brand Reveal — arcs glide in calmly + Amber spark bloom */
+@keyframes saathi-reveal-arc-left {
+  0% { opacity: 0; transform: translate(-10px, 6px) rotate(-14deg) scale(0.92); }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes saathi-reveal-arc-right {
+  0% { opacity: 0; transform: translate(10px, -6px) rotate(14deg) scale(0.92); }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes saathi-reveal-spark {
+  0% { opacity: 0; transform: scale(0.2); }
+  65% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.saathi-logo-reveal .arc-a {
+  transform-origin: center;
+  animation: saathi-reveal-arc-left calc(0.95s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-reveal .arc-b {
+  transform-origin: center;
+  animation: saathi-reveal-arc-right calc(0.95s / var(--saathi-pace)) calc(0.12s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-reveal .spark {
+  transform-origin: center;
+  animation: saathi-reveal-spark calc(0.7s / var(--saathi-pace)) calc(0.42s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+/* 2. Acoustic Voice Bloom — 7-bar harmonic wave + dual ripple */
+@keyframes saathi-voice-bloom-bar {
+  0%, 100% { transform: scaleY(0.38); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes saathi-voice-ripple {
+  0% { opacity: 0.55; transform: scale(0.84); }
+  100% { opacity: 0; transform: scale(1.36); }
+}
+
+.saathi-voice-bloom .v-bar {
+  transform-origin: center;
+  animation: saathi-voice-bloom-bar calc(1.2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-voice-bloom .v-ripple {
+  transform-origin: center;
+  animation: saathi-voice-ripple calc(2.4s / var(--saathi-pace)) var(--saathi-ease-calm) infinite;
+}
+
+.saathi-voice-bloom .v-ripple.r2 {
+  animation-delay: calc(1.2s / var(--saathi-pace));
+}
+
+/* 3. Calm Tap-Target Beacon — breathing corner brackets + Amber sonar */
+@keyframes saathi-tap-beacon-ring {
+  0% { opacity: 0.65; transform: scale(0.92); }
+  75% { opacity: 0; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes saathi-tap-pill-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.saathi-tap-beacon .beacon-ring {
+  transform-origin: center;
+  animation: saathi-tap-beacon-ring calc(2.2s / var(--saathi-pace)) var(--saathi-ease-calm) infinite;
+}
+
+.saathi-tap-beacon .beacon-pill {
+  animation: saathi-tap-pill-float calc(2.8s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+/* 4. Reconnecting Calm Orbit — counter-drifting Ocean-Sage & Aqua droplets */
+@keyframes saathi-calm-orbit-cw {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes saathi-calm-orbit-ccw {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.saathi-calm-orbit .orbit-outer {
+  transform-origin: center;
+  animation: saathi-calm-orbit-cw calc(6.5s / var(--saathi-pace)) linear infinite;
+}
+
+.saathi-calm-orbit .orbit-inner {
+  transform-origin: center;
+  animation: saathi-calm-orbit-ccw calc(4.2s / var(--saathi-pace)) linear infinite;
+}
+
+/* 5. Privacy Shield Veil — frosted curtain sweep locking shield */
+@keyframes saathi-privacy-veil-sweep {
+  0% { opacity: 0; transform: translateY(-28px) scale(0.96); }
+  65% { opacity: 1; transform: translateY(2px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes saathi-privacy-slash-draw {
+  0% { stroke-dashoffset: 60; }
+  100% { stroke-dashoffset: 0; }
+}
+
+.saathi-privacy-veil .shield-body {
+  transform-origin: center;
+  animation: saathi-privacy-veil-sweep calc(0.85s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-privacy-veil .veil-slash {
+  stroke-dasharray: 60;
+  animation: saathi-privacy-slash-draw calc(0.65s / var(--saathi-pace)) calc(0.32s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+/* 6. Verified Success Bloom — stroke-drawn check + restrained Amber sparks */
+@keyframes saathi-verified-check-draw {
+  0% { stroke-dashoffset: 48; }
+  100% { stroke-dashoffset: 0; }
+}
+
+@keyframes saathi-verified-spark-pop {
+  0% { opacity: 0; transform: scale(0.2) translateY(6px); }
+  55% { opacity: 1; transform: scale(1.15) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.saathi-verified-bloom .check-path {
+  stroke-dasharray: 48;
+  animation: saathi-verified-check-draw calc(0.68s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-verified-bloom .v-spark {
+  transform-origin: center;
+  animation: saathi-verified-spark-pop calc(0.7s / var(--saathi-pace)) calc(0.35s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+/* 7. Logo Breathe (Idle / Ready) — counter-phase arcs + floating spark */
+@keyframes saathi-logo-breathe-a {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.045) rotate(-3deg); }
+}
+
+@keyframes saathi-logo-breathe-b {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.045) rotate(3deg); }
+}
+
+@keyframes saathi-logo-breathe-aura {
+  0%, 100% { opacity: 0.16; transform: scale(0.95); }
+  50% { opacity: 0.36; transform: scale(1.06); }
+}
+
+@keyframes saathi-logo-breathe-spark {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.saathi-logo-breathe .arc-a {
+  transform-origin: center;
+  animation: saathi-logo-breathe-a calc(4.2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-breathe .arc-b {
+  transform-origin: center;
+  animation: saathi-logo-breathe-b calc(4.2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-breathe .aura {
+  transform-origin: center;
+  animation: saathi-logo-breathe-aura calc(4.2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-breathe .spark {
+  transform-origin: center;
+  animation: saathi-logo-breathe-spark calc(4.2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+/* 8. Logo Listen (Listening) — slow rotating halo + Aqua ripples + heartbeat */
+@keyframes saathi-logo-listen-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes saathi-logo-listen-ripple {
+  0% { opacity: 0.56; transform: scale(0.84); }
+  100% { opacity: 0; transform: scale(1.26); }
+}
+
+@keyframes saathi-logo-listen-beat {
+  0%, 100% { transform: scale(1); }
+  28% { transform: scale(1.16); }
+  50% { transform: scale(1.02); }
+  72% { transform: scale(1.12); }
+}
+
+.saathi-logo-listen .arc-ring {
+  transform-origin: center;
+  animation: saathi-logo-listen-spin calc(7.5s / var(--saathi-pace)) linear infinite;
+}
+
+.saathi-logo-listen .listen-ripple {
+  transform-origin: center;
+  animation: saathi-logo-listen-ripple calc(2s / var(--saathi-pace)) var(--saathi-ease-calm) infinite;
+}
+
+.saathi-logo-listen .listen-ripple.r2 {
+  animation-delay: calc(1s / var(--saathi-pace));
+}
+
+.saathi-logo-listen .spark {
+  transform-origin: center;
+  animation: saathi-logo-listen-beat calc(2s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+/* 9. Logo Speak (Speaking) — Amber cadence pulse + sympathetic arc rock */
+@keyframes saathi-logo-speak-spark {
+  0%, 100% { transform: scale(0.95); }
+  18% { transform: scale(1.24); }
+  34% { transform: scale(1); }
+  52% { transform: scale(1.3); }
+  70% { transform: scale(1.02); }
+}
+
+@keyframes saathi-logo-speak-halo {
+  0%, 100% { opacity: 0.2; transform: scale(0.88); }
+  18% { opacity: 0.6; transform: scale(1.28); }
+  34% { opacity: 0.25; transform: scale(0.96); }
+  52% { opacity: 0.66; transform: scale(1.38); }
+  70% { opacity: 0.22; transform: scale(0.94); }
+}
+
+@keyframes saathi-logo-speak-rock-a {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-5deg); }
+  75% { transform: rotate(4deg); }
+}
+
+@keyframes saathi-logo-speak-rock-b {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(5deg); }
+  75% { transform: rotate(-4deg); }
+}
+
+.saathi-logo-speak .spark {
+  transform-origin: center;
+  animation: saathi-logo-speak-spark calc(1.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-speak .speak-halo {
+  transform-origin: center;
+  animation: saathi-logo-speak-halo calc(1.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-speak .arc-a {
+  transform-origin: center;
+  animation: saathi-logo-speak-rock-a calc(1.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-speak .arc-b {
+  transform-origin: center;
+  animation: saathi-logo-speak-rock-b calc(1.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+/* 10. Logo Trace (Splash / Onboarding Draw-In) */
+@keyframes saathi-logo-trace-draw {
+  0% { stroke-dashoffset: 96; opacity: 0.2; }
+  15% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes saathi-logo-trace-spark {
+  0% { opacity: 0; transform: scale(0.2); }
+  70% { opacity: 1; transform: scale(1.2); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes saathi-logo-trace-ring {
+  0% { opacity: 0; transform: scale(0.6); }
+  25% { opacity: 0.72; transform: scale(0.95); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+.saathi-logo-trace .trace-a {
+  stroke-dasharray: 96;
+  animation: saathi-logo-trace-draw calc(1.15s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-trace .trace-b {
+  stroke-dasharray: 96;
+  animation: saathi-logo-trace-draw calc(1.15s / var(--saathi-pace)) calc(0.15s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-trace .spark {
+  transform-origin: center;
+  animation: saathi-logo-trace-spark calc(0.65s / var(--saathi-pace)) calc(0.88s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-trace .spark-ring {
+  transform-origin: center;
+  animation: saathi-logo-trace-ring calc(0.65s / var(--saathi-pace)) calc(0.98s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+/* 11. Logo Nod (Goal Confirmed / "Got It!") */
+@keyframes saathi-logo-nod-body {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  24% { transform: translateY(3px) rotate(-2deg) scale(0.95); }
+  56% { transform: translateY(-4px) rotate(6deg) scale(1.05); }
+  78% { transform: translateY(1px) rotate(-1.5deg) scale(0.99); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+
+@keyframes saathi-logo-nod-spark {
+  0%, 100% { transform: scale(1); }
+  54% { transform: scale(1.32); }
+}
+
+@keyframes saathi-logo-nod-glint {
+  0%, 40% { opacity: 0; transform: scale(0.5); }
+  58% { opacity: 0.92; transform: scale(1.4); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+.saathi-logo-nod .nod-group {
+  transform-origin: center;
+  animation: saathi-logo-nod-body calc(1.05s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-nod .spark {
+  transform-origin: center;
+  animation: saathi-logo-nod-spark calc(1.05s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+.saathi-logo-nod .glint {
+  transform-origin: center;
+  animation: saathi-logo-nod-glint calc(1.05s / var(--saathi-pace)) var(--saathi-ease-calm) both;
+}
+
+/* 12. Logo Sheen (Hover / Floating Orb Wake) */
+@keyframes saathi-logo-sheen-sweep {
+  0% { transform: translateX(-76px) skewX(-24deg); opacity: 0; }
+  12% { opacity: 0.85; }
+  54% { transform: translateX(76px) skewX(-24deg); opacity: 0.85; }
+  62%, 100% { transform: translateX(76px) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes saathi-logo-sheen-glint {
+  0%, 26%, 62%, 100% { opacity: 0.55; transform: scale(1); }
+  42% { opacity: 1; transform: scale(1.55); }
+}
+
+.saathi-logo-sheen .sheen-band {
+  animation: saathi-logo-sheen-sweep calc(2.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+.saathi-logo-sheen .spark-glint {
+  transform-origin: center;
+  animation: saathi-logo-sheen-glint calc(2.6s / var(--saathi-pace)) var(--saathi-ease-soft) infinite;
+}
+
+/* Accessible Reduced Motion Overrides */
+@media (prefers-reduced-motion: reduce) {
+  .saathi-logo-reveal *,
+  .saathi-voice-bloom *,
+  .saathi-tap-beacon *,
+  .saathi-calm-orbit *,
+  .saathi-privacy-veil *,
+  .saathi-verified-bloom *,
+  .saathi-logo-breathe *,
+  .saathi-logo-listen *,
+  .saathi-logo-speak *,
+  .saathi-logo-trace *,
+  .saathi-logo-nod *,
+  .saathi-logo-sheen * {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    stroke-dashoffset: 0 !important;
+    transform: none !important;
+  }
+}
+
+[data-reduced-motion="true"] .saathi-logo-reveal *,
+[data-reduced-motion="true"] .saathi-voice-bloom *,
+[data-reduced-motion="true"] .saathi-tap-beacon *,
+[data-reduced-motion="true"] .saathi-calm-orbit *,
+[data-reduced-motion="true"] .saathi-privacy-veil *,
+[data-reduced-motion="true"] .saathi-verified-bloom *,
+[data-reduced-motion="true"] .saathi-logo-breathe *,
+[data-reduced-motion="true"] .saathi-logo-listen *,
+[data-reduced-motion="true"] .saathi-logo-speak *,
+[data-reduced-motion="true"] .saathi-logo-trace *,
+[data-reduced-motion="true"] .saathi-logo-nod *,
+[data-reduced-motion="true"] .saathi-logo-sheen * {
+  animation: none !important;
+  transition: none !important;
+  opacity: 1 !important;
+  stroke-dashoffset: 0 !important;
+  transform: none !important;
+}

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 120" width="280" height="120" role="img" aria-labelledby="elem2-title">
+  <title id="elem2-title">Saathi Custom Element — Highlight Overlay Ring &amp; Directional Cue</title>
+  <defs>
+    <linearGradient id="elem2-ring" x1="20" y1="26" x2="180" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#F5B041" />
+    </linearGradient>
+    <linearGradient id="elem2-pill" x1="168" y1="18" x2="262" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#09403F" />
+    </linearGradient>
+  </defs>
+  <!-- Soft outer glow halo -->
+  <rect x="16" y="34" width="152" height="62" rx="22" fill="#F5B041" fill-opacity="0.16" />
+  <!-- Target button mockup inside -->
+  <rect x="28" y="46" width="128" height="38" rx="14" fill="#FFFFFF" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.5" />
+  <circle cx="52" cy="65" r="9" fill="#0E5A58" fill-opacity="0.12" />
+  <path d="M52 60v5l3 2" fill="none" stroke="#0E5A58" stroke-width="2" stroke-linecap="round" />
+  <text x="70" y="70" font-family="-apple-system, sans-serif" font-size="14" font-weight="600" fill="#142221">Save Alarm</text>
+  <!-- Double focus ring -->
+  <rect x="22" y="40" width="140" height="50" rx="18" fill="none" stroke="url(#elem2-ring)" stroke-width="3.2" />
+  <!-- Corner focus ticks -->
+  <path d="M18 52V42C18 38.7 20.7 36 24 36H34" fill="none" stroke="#0E5A58" stroke-width="2.5" stroke-linecap="round" />
+  <path d="M166 78V88C166 91.3 163.3 94 160 94H150" fill="none" stroke="#0E5A58" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Directional cue connector -->
+  <path d="M184 44L163 54" stroke="#D97706" stroke-width="2.5" stroke-linecap="round" />
+  <circle cx="163" cy="54" r="3.8" fill="#D97706" />
+  <!-- Calm directional pill -->
+  <rect x="176" y="18" width="90" height="34" rx="17" fill="url(#elem2-pill)" />
+  <circle cx="194" cy="35" r="4.5" fill="#F5B041" />
+  <text x="206" y="40" font-family="-apple-system, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">Tap here</text>
+</svg>

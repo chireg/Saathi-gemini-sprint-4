@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="logo6-title">
+  <title id="logo6-title">Saathi Logo Option 6 — Gentle Touch (Guiding Ripple)</title>
+  <defs>
+    <linearGradient id="logo6-sage" x1="10" y1="36" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#09403F" />
+    </linearGradient>
+    <linearGradient id="logo6-aqua" x1="16" y1="30" x2="48" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#66C7BF" />
+      <stop offset="100%" stop-color="#2AA89B" />
+    </linearGradient>
+    <radialGradient id="logo6-amber" cx="35%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="52%" stop-color="#F5B041" />
+      <stop offset="100%" stop-color="#D97706" />
+    </radialGradient>
+    <linearGradient id="logo6-arc" x1="18" y1="12" x2="34" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#0E5A58" />
+    </linearGradient>
+  </defs>
+  <!-- Calm outer Ocean-Sage half-ripple -->
+  <path d="M9 40.5C14.8 49.6 23 54 32 54C41 54 49.2 49.6 55 40.5" fill="none" stroke="url(#logo6-sage)" stroke-width="5.2" stroke-linecap="round" />
+  <!-- Middle frosted Aqua half-ripple -->
+  <path d="M16.5 36.5C20.5 43.2 25.9 46.2 32 46.2C38.1 46.2 43.5 43.2 47.5 36.5" fill="none" stroke="url(#logo6-aqua)" stroke-width="4.4" stroke-linecap="round" />
+  <!-- Delicate guiding arc descending gently toward touchpoint -->
+  <path d="M19 13C24.5 13 28.8 16.5 30.8 21.8" fill="none" stroke="url(#logo6-arc)" stroke-width="3.2" stroke-linecap="round" />
+  <!-- Warm Amber touchpoint halo -->
+  <circle cx="32" cy="29.5" r="11.5" fill="#F5B041" fill-opacity="0.18" />
+  <!-- Smooth rounded Warm Amber touchpoint orb -->
+  <circle cx="32" cy="29.5" r="7.4" fill="url(#logo6-amber)" />
+  <!-- Specular glass glint -->
+  <circle cx="29.6" cy="27" r="2.2" fill="#FFFFFF" fill-opacity="0.8" />
+</svg>

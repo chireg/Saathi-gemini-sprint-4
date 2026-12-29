@@ -1,0 +1,197 @@
+{
+  "alarm_list": {
+    "type": "controls",
+    "screen": "alarm_list",
+    "screenRev": 1,
+    "goalRev": 1,
+    "guidanceRev": 0,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r1_tab_alarm", "role": "tab", "kind": "tab_alarm", "label": "Alarm", "checked": null, "enabled": true, "visible": true, "selected": true, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r1_tab_timer", "role": "tab", "kind": "tab_timer", "label": "Timer", "checked": null, "enabled": true, "visible": true, "selected": false, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r1_add", "role": "button", "kind": "add_alarm", "label": "Add alarm", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "timer": {
+    "type": "controls",
+    "screen": "timer",
+    "screenRev": 2,
+    "goalRev": 1,
+    "guidanceRev": 1,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r2_tab_alarm", "role": "tab", "kind": "tab_alarm", "label": "Alarm", "checked": null, "enabled": true, "visible": true, "selected": false, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r2_tab_timer", "role": "tab", "kind": "tab_timer", "label": "Timer", "checked": null, "enabled": true, "visible": true, "selected": true, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "alarm_edit_pm": {
+    "type": "controls",
+    "screen": "alarm_edit",
+    "screenRev": 3,
+    "goalRev": 1,
+    "guidanceRev": 2,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r3_hour", "role": "time_hour", "kind": "hour_field", "label": "06", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": 18, "minute": 30, "days": null},
+      {"id": "r3_min", "role": "time_minute", "kind": "minute_field", "label": "30", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": 18, "minute": 30, "days": null},
+      {"id": "r3_am", "role": "period_am", "kind": "period_am", "label": "AM", "checked": false, "enabled": true, "visible": true, "selected": false, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r3_pm", "role": "period_pm", "kind": "period_pm", "label": "PM", "checked": true, "enabled": true, "visible": true, "selected": true, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r3_repeat", "role": "button", "kind": "repeat_open", "label": "Repeat", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]},
+      {"id": "r3_enable", "role": "switch", "kind": "enable_switch", "label": "Enabled", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r3_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r3_back", "role": "back", "kind": "back", "label": "Back", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "alarm_edit_am_daily": {
+    "type": "controls",
+    "screen": "alarm_edit",
+    "screenRev": 4,
+    "goalRev": 1,
+    "guidanceRev": 3,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r4_hour", "role": "time_hour", "kind": "hour_field", "label": "06", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": 6, "minute": 30, "days": null},
+      {"id": "r4_min", "role": "time_minute", "kind": "minute_field", "label": "30", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": 6, "minute": 30, "days": null},
+      {"id": "r4_am", "role": "period_am", "kind": "period_am", "label": "AM", "checked": true, "enabled": true, "visible": true, "selected": true, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r4_pm", "role": "period_pm", "kind": "period_pm", "label": "PM", "checked": false, "enabled": true, "visible": true, "selected": false, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r4_repeat", "role": "button", "kind": "repeat_open", "label": "Daily", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]},
+      {"id": "r4_enable", "role": "switch", "kind": "enable_switch", "label": "Enabled", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r4_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r4_back", "role": "back", "kind": "back", "label": "Back", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "repeat_all_days": {
+    "type": "controls",
+    "screen": "repeat",
+    "screenRev": 5,
+    "goalRev": 2,
+    "guidanceRev": 4,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r5_su", "role": "checkbox", "kind": "day_SU", "label": "Sunday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_mo", "role": "checkbox", "kind": "day_MO", "label": "Monday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_tu", "role": "checkbox", "kind": "day_TU", "label": "Tuesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_we", "role": "checkbox", "kind": "day_WE", "label": "Wednesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_th", "role": "checkbox", "kind": "day_TH", "label": "Thursday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_fr", "role": "checkbox", "kind": "day_FR", "label": "Friday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_sa", "role": "checkbox", "kind": "day_SA", "label": "Saturday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r5_back", "role": "back", "kind": "back", "label": "Back", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "repeat_sunday_off": {
+    "type": "controls",
+    "screen": "repeat",
+    "screenRev": 6,
+    "goalRev": 2,
+    "guidanceRev": 5,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r6_su", "role": "checkbox", "kind": "day_SU", "label": "Sunday", "checked": false, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_mo", "role": "checkbox", "kind": "day_MO", "label": "Monday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_tu", "role": "checkbox", "kind": "day_TU", "label": "Tuesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_we", "role": "checkbox", "kind": "day_WE", "label": "Wednesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_th", "role": "checkbox", "kind": "day_TH", "label": "Thursday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_fr", "role": "checkbox", "kind": "day_FR", "label": "Friday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_sa", "role": "checkbox", "kind": "day_SA", "label": "Saturday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r6_back", "role": "back", "kind": "back", "label": "Back", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "repeat_wednesday_off": {
+    "type": "controls",
+    "screen": "repeat",
+    "screenRev": 7,
+    "goalRev": 2,
+    "guidanceRev": 6,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r7_su", "role": "checkbox", "kind": "day_SU", "label": "Sunday", "checked": false, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_mo", "role": "checkbox", "kind": "day_MO", "label": "Monday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_tu", "role": "checkbox", "kind": "day_TU", "label": "Tuesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_we", "role": "checkbox", "kind": "day_WE", "label": "Wednesday", "checked": false, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_th", "role": "checkbox", "kind": "day_TH", "label": "Thursday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_fr", "role": "checkbox", "kind": "day_FR", "label": "Friday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_sa", "role": "checkbox", "kind": "day_SA", "label": "Saturday", "checked": false, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r7_back", "role": "back", "kind": "back", "label": "Back", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": []
+  },
+  "duplicate_0630_alarms": {
+    "type": "controls",
+    "screen": "alarm_list",
+    "screenRev": 8,
+    "goalRev": 2,
+    "guidanceRev": 7,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r8_row_a1", "role": "alarm_row", "kind": "alarm_row", "label": "6:30 AM", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"]},
+      {"id": "r8_row_a2", "role": "alarm_row", "kind": "alarm_row", "label": "6:30 AM", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": "a2", "hour24": 6, "minute": 30, "days": ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]},
+      {"id": "r8_add", "role": "button", "kind": "add_alarm", "label": "Add alarm", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": [
+      {"alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"], "enabled": true, "daysKnown": true},
+      {"alarmId": "a2", "hour24": 6, "minute": 30, "days": ["SU", "MO", "TU", "WE", "TH", "FR", "SA"], "enabled": false, "daysKnown": true}
+    ]
+  },
+  "missing_checked_state": {
+    "type": "controls",
+    "screen": "repeat",
+    "screenRev": 9,
+    "goalRev": 2,
+    "guidanceRev": 8,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r9_su", "role": "checkbox", "kind": "day_SU", "label": "Sunday", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_mo", "role": "checkbox", "kind": "day_MO", "label": "Monday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_tu", "role": "checkbox", "kind": "day_TU", "label": "Tuesday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_we", "role": "checkbox", "kind": "day_WE", "label": "Wednesday", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_th", "role": "checkbox", "kind": "day_TH", "label": "Thursday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_fr", "role": "checkbox", "kind": "day_FR", "label": "Friday", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_sa", "role": "checkbox", "kind": "day_SA", "label": "Saturday", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null},
+      {"id": "r9_save", "role": "save", "kind": "save", "label": "Save", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": [
+      {"alarmId": "a1", "hour24": 6, "minute": 30, "days": [], "enabled": true, "daysKnown": false}
+    ]
+  },
+  "disabled_saved_alarm": {
+    "type": "controls",
+    "screen": "alarm_list",
+    "screenRev": 10,
+    "goalRev": 2,
+    "guidanceRev": 9,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r10_row_a1", "role": "alarm_row", "kind": "alarm_row", "label": "6:30 AM", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"]},
+      {"id": "r10_sw_a1", "role": "switch", "kind": "enable_switch", "label": "Enabled", "checked": false, "enabled": true, "visible": true, "selected": null, "alarmId": "a1", "hour24": null, "minute": null, "days": null},
+      {"id": "r10_add", "role": "button", "kind": "add_alarm", "label": "Add alarm", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": [
+      {"alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"], "enabled": false, "daysKnown": true}
+    ]
+  },
+  "verified_saved_weekdays_0630": {
+    "type": "controls",
+    "screen": "alarm_list",
+    "screenRev": 11,
+    "goalRev": 2,
+    "guidanceRev": 10,
+    "appId": "saathi.web.sim_clock",
+    "controls": [
+      {"id": "r11_row_a1", "role": "alarm_row", "kind": "alarm_row", "label": "6:30 AM", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"]},
+      {"id": "r11_sw_a1", "role": "switch", "kind": "enable_switch", "label": "Enabled", "checked": true, "enabled": true, "visible": true, "selected": null, "alarmId": "a1", "hour24": null, "minute": null, "days": null},
+      {"id": "r11_add", "role": "button", "kind": "add_alarm", "label": "Add alarm", "checked": null, "enabled": true, "visible": true, "selected": null, "alarmId": null, "hour24": null, "minute": null, "days": null}
+    ],
+    "persistedAlarms": [
+      {"alarmId": "a1", "hour24": 6, "minute": 30, "days": ["MO", "TU", "WE", "TH", "FR"], "enabled": true, "daysKnown": true}
+    ]
+  }
+}

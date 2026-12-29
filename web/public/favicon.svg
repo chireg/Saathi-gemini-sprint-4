@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="logo2-title">
+  <title id="logo2-title">Saathi Logo — Voice Pebble</title>
+  <defs>
+    <linearGradient id="logo2-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14736F" />
+      <stop offset="52%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#083635" />
+    </linearGradient>
+    <linearGradient id="logo2-sheen" x1="16" y1="6" x2="46" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#66C7BF" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#2AA89B" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="logo2-ribbon" x1="18" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DDF4F1" />
+    </linearGradient>
+    <radialGradient id="logo2-amber" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="60%" stop-color="#F5B041" />
+      <stop offset="100%" stop-color="#D97706" />
+    </radialGradient>
+  </defs>
+  <!-- Squircle river-stone tile -->
+  <rect x="4" y="4" width="56" height="56" rx="18" fill="url(#logo2-bg)" />
+  <!-- Liquid glass rim sheen -->
+  <rect x="5" y="5" width="54" height="54" rx="17" fill="url(#logo2-sheen)" stroke="#66C7BF" stroke-opacity="0.45" stroke-width="1.2" />
+  <!-- Soft acoustic curve behind ribbon -->
+  <path d="M18 39C21 43 27 45 32 45C40 45 45 40 45 34" fill="none" stroke="#2AA89B" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round" />
+  <!-- Sculpted continuous S-wave voice ribbon -->
+  <path d="M40.5 19.5C37.2 16.5 31.2 15.6 26.2 17.8C21.2 20 19.8 25.4 23.6 28.9C27.2 32.2 36.8 31.2 40.4 34.8C44.2 38.6 42.4 44.6 36.8 47C31.2 49.4 24.4 47.8 20.8 43.8" fill="none" stroke="url(#logo2-ribbon)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Warm Amber acoustic pulse dot -->
+  <circle cx="44.2" cy="19.5" r="4.8" fill="url(#logo2-amber)" />
+  <circle cx="42.8" cy="18.1" r="1.4" fill="#FFFFFF" fill-opacity="0.78" />
+</svg>

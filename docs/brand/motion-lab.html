@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Saathi — Wave 2 Brand, Logos &amp; Motion Lab</title>
+  <link rel="stylesheet" href="./animations/saathi-motion.css" />
+  <style>
+    :root { --bg: #F4F9F8; --bg2: #FAF7F1; --card: rgba(255,255,255,0.88); --border: rgba(14,90,88,0.14); --ink: #142221; --muted: #4A5D5B; --teal: #0E5A58; --amber: #D97706; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", system-ui, sans-serif; background: linear-gradient(155deg, var(--bg), var(--bg2)); color: var(--ink); }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 22px; padding: 20px; box-shadow: 0 8px 26px rgba(14,48,46,0.06); }
+    .grid-5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card { border: 1px solid var(--border); background: #fff; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .render { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+    .well { display: flex; align-items: center; justify-content: center; padding: 16px; border-radius: 12px; border: 1px solid var(--border); background: linear-gradient(155deg, #F4F9F8, #FAF7F1); }
+    h1 { margin: 4px 0; font-size: 24px; } h2 { margin: 0 0 8px; font-size: 18px; } h3 { margin: 0; font-size: 14px; } p { margin: 0; font-size: 13px; color: var(--muted); }
+    .btn { padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn.primary { background: var(--teal); color: #fff; border-color: var(--teal); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="root">
+    <header class="panel" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;">
+      <div>
+        <h1>Saathi — Wave 2 Logos, Motion Lab &amp; Custom Elements</h1>
+        <p>Options 6–10 · <code>animations/saathi-motion.css</code> · 6 new UI element SVGs · Zero Purple</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn" id="rm-btn">Reduced Motion: Off</button>
+        <a class="btn primary" href="./index.html" style="text-decoration:none;">← Wave 1 Studio</a>
+      </div>
+    </header>
+
+    <section class="panel">
+      <h2>1. Wave 2 AI Studio Renders (Options 6–10)</h2>
+      <div class="grid-5" id="w2-renders"></div>
+    </section>
+
+    <section class="panel">
+      <h2>2. Wave 2 Production SVGs (<code>logos/</code>)</h2>
+      <div class="grid-5" id="w2-svgs"></div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Six Custom App UI Elements (<code>elements/</code>)</h2>
+      <div class="grid-3">
+        <div class="card"><h3>Language Switcher Crest</h3><div class="well"><img src="./elements/language-switcher-crest.svg" alt="Language Switcher Crest" style="width:100%;height:auto;" /></div></div>
+        <div class="card"><h3>Step Progress Rail</h3><div class="well"><img src="./elements/step-progress-rail.svg" alt="Step Progress Rail" style="width:100%;height:auto;" /></div></div>
+        <div class="card"><h3>Connectivity Calm Spot</h3><div class="well"><img src="./elements/connectivity-calm-spot.svg" alt="Connectivity Calm Spot" style="width:100%;max-width:210px;height:auto;" /></div></div>
+        <div class="card"><h3>Caregiver Companion Spot</h3><div class="well"><img src="./elements/caregiver-companion-spot.svg" alt="Caregiver Companion Spot" style="width:100%;height:auto;" /></div></div>
+        <div class="card"><h3>Spoken Caption Bubble</h3><div class="well"><img src="./elements/spoken-caption-bubble.svg" alt="Spoken Caption Bubble" style="width:100%;height:auto;" /></div></div>
+        <div class="card"><h3>Everyday Task Tiles (6)</h3><div class="well"><img src="./elements/everyday-task-tiles.svg" alt="Everyday Task Tiles" style="width:100%;height:auto;" /></div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>4. Live Motion Previews (from <code>animations/saathi-motion.css</code>)</h2>
+      <div class="grid-3">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;"><h3>Verified Success Bloom</h3><button type="button" class="btn" id="replay-v">Replay</button></div>
+          <div class="well">
+            <svg id="v-svg" class="saathi-verified-bloom" viewBox="0 0 120 120" width="90" height="90">
+              <circle cx="60" cy="60" r="38" fill="#0F6B46" fill-opacity="0.14"/>
+              <circle cx="60" cy="60" r="29" fill="#0F6B46"/>
+              <path class="check-path" d="M46 60.5L55.5 70L75 50" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle class="v-spark" cx="90" cy="30" r="4.5" fill="#D97706"/>
+              <circle class="v-spark" cx="97" cy="43" r="2.8" fill="#F5B041"/>
+            </svg>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Reconnecting Calm Orbit</h3>
+          <div class="well">
+            <svg class="saathi-calm-orbit" viewBox="0 0 120 120" width="90" height="90">
+              <circle cx="60" cy="60" r="38" fill="none" stroke="#0E5A58" stroke-opacity="0.2" stroke-width="2" stroke-dasharray="6 6"/>
+              <g class="orbit-outer"><circle cx="60" cy="22" r="7" fill="#0E5A58"/></g>
+              <g class="orbit-inner"><circle cx="84" cy="60" r="5.5" fill="#2AA89B"/></g>
+              <circle cx="60" cy="60" r="8" fill="#D97706"/>
+            </svg>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Acoustic Voice Bloom</h3>
+          <div class="well">
+            <svg class="saathi-voice-bloom" viewBox="0 0 120 120" width="90" height="90">
+              <circle class="v-ripple" cx="60" cy="60" r="30" fill="none" stroke="#2AA89B" stroke-width="2.5"/>
+              <circle class="v-ripple r2" cx="60" cy="60" r="30" fill="none" stroke="#2AA89B" stroke-width="2"/>
+              <circle cx="60" cy="60" r="28" fill="#0E5A58"/>
+              <rect class="v-bar" style="animation-delay:0s" x="42" y="46" width="4" height="28" rx="2" fill="#fff"/>
+              <rect class="v-bar" style="animation-delay:0.15s" x="50" y="38" width="4" height="44" rx="2" fill="#fff"/>
+              <rect class="v-bar" style="animation-delay:0.3s" x="58" y="34" width="4" height="52" rx="2" fill="#fff"/>
+              <rect class="v-bar" style="animation-delay:0.45s" x="66" y="40" width="4" height="40" rx="2" fill="#fff"/>
+              <rect class="v-bar" style="animation-delay:0.6s" x="74" y="48" width="4" height="24" rx="2" fill="#fff"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+    const ITEMS = [
+      { id: 6, name: "Gentle Touch", svg: "./logos/saathi-logo-6-gentle-touch.svg", desc: "Half-ripples beneath a warm Amber touchpoint orb." },
+      { id: 7, name: "Whisper Lotus", svg: "./logos/saathi-logo-7-whisper-lotus.svg", desc: "Three acoustic lotus petals cradling an Amber seed." },
+      { id: 8, name: "Step Ribbon", svg: "./logos/saathi-logo-8-step-ribbon.svg", desc: "Ascending pill stepping stones in an S-path." },
+      { id: 9, name: "Sunlit Crest", svg: "./logos/saathi-logo-9-sunlit-crest.svg", desc: "Horizon waves cradling a rising Amber sun." },
+      { id: 10, name: "Voice Loop", svg: "./logos/saathi-logo-10-voice-loop.svg", desc: "Continuous frosted S-loop with centered spark." }
+    ];
+    document.getElementById("w2-renders").innerHTML = ITEMS.map(i => `<div class="card"><img class="render" src="./renders/logo-option-${i.id}.png" alt="${i.name}" /><h3>0${i.id} · ${i.name}</h3><p>${i.desc}</p></div>`).join("");
+    document.getElementById("w2-svgs").innerHTML = ITEMS.map(i => `<div class="card"><div class="well"><img src="${i.svg}" alt="${i.name} SVG" width="64" height="64" /></div><h3>0${i.id} · ${i.name}</h3></div>`).join("");
+    document.getElementById("rm-btn").addEventListener("click", e => {
+      const on = document.getElementById("root").getAttribute("data-reduced-motion") === "true";
+      document.getElementById("root").setAttribute("data-reduced-motion", on ? "false" : "true");
+      e.currentTarget.textContent = on ? "Reduced Motion: Off" : "Reduced Motion: On";
+    });
+    document.getElementById("replay-v").addEventListener("click", () => {
+      const el = document.getElementById("v-svg");
+      el.classList.remove("saathi-verified-bloom");
+      void el.offsetWidth;
+      el.classList.add("saathi-verified-bloom");
+    });
+  </script>
+</body>
+</html>

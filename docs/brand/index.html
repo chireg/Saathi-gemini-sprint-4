@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Saathi — Brand Identity, Logos &amp; Custom Elements</title>
+  <style>
+    :root {
+      --bg: #F4F9F8;
+      --bg-warm: #FAF7F1;
+      --card: rgba(255, 255, 255, 0.86);
+      --border: rgba(14, 90, 88, 0.14);
+      --ink: #142221;
+      --muted: #4A5D5B;
+      --teal: #0E5A58;
+      --aqua: #2AA89B;
+      --amber: #D97706;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans", "Noto Sans Telugu", "Noto Sans Devanagari", system-ui, sans-serif;
+      background: linear-gradient(155deg, var(--bg) 0%, var(--bg-warm) 52%, #EFF5F4 100%);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 20px;
+      box-shadow: 0 8px 28px rgba(14, 48, 46, 0.06);
+    }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    h1 { margin: 4px 0; font-size: 24px; letter-spacing: -0.02em; }
+    h2 { margin: 0 0 6px; font-size: 18px; }
+    h3 { margin: 0 0 4px; font-size: 14px; }
+    p { margin: 0; color: var(--muted); font-size: 13px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(14, 90, 88, 0.12);
+      color: var(--teal);
+    }
+    .badge-amber { background: rgba(217, 119, 6, 0.14); color: #92400E; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: var(--teal); color: #FFFFFF; border-color: var(--teal); }
+    .grid-5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card {
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.85);
+      border-radius: 18px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .card.clickable { cursor: pointer; text-align: left; }
+    .card.selected { box-shadow: 0 0 0 2px var(--teal), 0 10px 26px rgba(14, 90, 88, 0.16); }
+    .render-img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 14px; border: 1px solid var(--border); display: block; }
+    .svg-well {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: linear-gradient(155deg, #F4F9F8, #FAF7F1);
+    }
+    .dark .svg-well, .dark .preview-box {
+      background: linear-gradient(155deg, #0B1212, #101716);
+      color: #F2F5F4;
+      border-color: rgba(102, 199, 191, 0.25);
+    }
+    .mono .svg-well img, .mono .preview-box img { filter: grayscale(1) contrast(1.45); }
+    .preview-box {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      background: linear-gradient(155deg, #F4F9F8, #FAF7F1);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-around;
+      gap: 18px;
+    }
+    .scale-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; align-items: center; }
+    .sw { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.12); display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app-root">
+    <header class="panel">
+      <div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <span class="badge">Brand Identity Studio</span>
+          <span class="badge badge-amber">Concept 4 · Zero Purple</span>
+        </div>
+        <h1>Saathi — 5 Logo Options &amp; Custom UI Elements</h1>
+        <p>Telugu (సాథీ) · Hindi (साथी) · English · 15-Locale Voice-First Guided Companion</p>
+      </div>
+      <div class="tabs" role="group" aria-label="Surface mode">
+        <button type="button" class="tab-btn active" data-surface="light">Daylight Mist</button>
+        <button type="button" class="tab-btn" data-surface="dark">Nocturnal Mist</button>
+        <button type="button" class="tab-btn" data-surface="mono">Monochrome Ink</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <h2>1. AI Studio Renders (High-Craft Liquid Glass)</h2>
+      <p style="margin-bottom:14px;">Generated directly from Concept 4 palette tokens (<code>#0E5A58</code>, <code>#2AA89B</code>, <code>#D97706</code>).</p>
+      <div class="grid-5" id="render-grid"></div>
+    </section>
+
+    <section class="panel">
+      <h2>2. Production Vector SVG Marks (Click to Preview Scale)</h2>
+      <p style="margin-bottom:14px;">Hand-crafted SVGs stored in <code>docs/brand/logos/</code> — crisp from 16px favicon to 512px adaptive icon.</p>
+      <div class="grid-5" id="vector-grid"></div>
+      <div style="margin-top:16px;" class="preview-box" id="scale-strip"></div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Custom App UI Elements (<code>docs/brand/elements/</code>)</h2>
+      <p style="margin-bottom:14px;">Designed to replace generic icons across Home, HighlightOverlay, Floating Assistant, Privacy Mode, and Completion.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Voice Orb States</h3>
+          <div class="svg-well"><img src="./elements/voice-orb-states.svg" alt="Voice orb states" style="width:100%;height:auto;" /></div>
+          <p>Idle, Listening, Speaking, Privacy, and Verified orb glyphs.</p>
+        </div>
+        <div class="card">
+          <h3>Highlight Ring &amp; Directional Cue</h3>
+          <div class="svg-well"><img src="./elements/highlight-ring-cue.svg" alt="Highlight ring and cue" style="width:100%;height:auto;" /></div>
+          <p>Double-halo focus ring with corner ticks and Amber “Tap here” pill.</p>
+        </div>
+        <div class="card">
+          <h3>Floating Assistant 58px Orb</h3>
+          <div class="svg-well"><img src="./elements/floating-orb-badge.svg" alt="Floating assistant orb" style="width:110px;height:110px;" /></div>
+          <p>Edge-snapping glass orb with grip dots and active status beacon.</p>
+        </div>
+        <div class="card">
+          <h3>Privacy Mode Shield</h3>
+          <div class="svg-well"><img src="./elements/privacy-shield-emblem.svg" alt="Privacy shield emblem" style="width:110px;height:110px;" /></div>
+          <p>Slate-teal veiled-eye shield for banking &amp; password auto-pause.</p>
+        </div>
+        <div class="card" style="grid-column: span 2;">
+          <h3>Completion Seal &amp; Multilingual Wave</h3>
+          <div class="svg-well"><img src="./elements/completion-and-script-motif.svg" alt="Completion seal and multilingual wave" style="width:100%;max-width:340px;height:auto;" /></div>
+          <p>Persisted-state verification badge paired with Telugu, Hindi, and English companion wave.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="panel" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+      <div class="swatches">
+        <strong style="font-size:12px;">Palette:</strong>
+        <span class="sw"><span class="dot" style="background:#0E5A58;"></span>#0E5A58 Ocean-Sage</span>
+        <span class="sw"><span class="dot" style="background:#2AA89B;"></span>#2AA89B Aqua</span>
+        <span class="sw"><span class="dot" style="background:#D97706;"></span>#D97706 Warm Amber</span>
+        <span class="sw"><span class="dot" style="background:#24364E;"></span>#24364E Privacy Slate</span>
+        <span class="sw"><span class="dot" style="background:#0F6B46;"></span>#0F6B46 Verified</span>
+      </div>
+      <span style="font-size:12px;color:var(--muted);">Ready to integrate into web/ &amp; android/ once approved.</span>
+    </footer>
+  </div>
+
+  <script>
+    const OPTIONS = [
+      { id: 1, name: "Halo Companion", tag: "Top Pick · Fluid Halo", render: "./renders/logo-option-1.png", svg: "./logos/saathi-logo-1-halo-companion.svg", desc: "Interlocking tapered teal & aqua arcs framing a calm Amber guiding cue." },
+      { id: 2, name: "Voice Pebble", tag: "App Icon Ready", render: "./renders/logo-option-2.png", svg: "./logos/saathi-logo-2-voice-pebble.svg", desc: "Tactile river-stone squircle with sculpted pearl S-wave & Amber pulse." },
+      { id: 3, name: "Guiding Beacon", tag: "Directional Clarity", render: "./renders/logo-option-3.png", svg: "./logos/saathi-logo-3-guiding-beacon.svg", desc: "Frosted concentric ripples with rounded Amber compass-drop pointer." },
+      { id: 4, name: "Twin Arcs", tag: "Warmest Emotion", render: "./renders/logo-option-4.png", svg: "./logos/saathi-logo-4-twin-arcs.svg", desc: "Sheltering companion arcs forming a speech-bubble spark." },
+      { id: 5, name: "Diya Pulse", tag: "Cultural Resonance", render: "./renders/logo-option-5.png", svg: "./logos/saathi-logo-5-diya-pulse.svg", desc: "Modern diya crescent & Amber flame flanked by Aqua voice bars." }
+    ];
+
+    let selectedId = 1;
+    const root = document.getElementById("app-root");
+
+    document.getElementById("render-grid").innerHTML = OPTIONS.map(o => `
+      <div class="card">
+        <img class="render-img" src="${o.render}" alt="Saathi Option ${o.id} — ${o.name}" />
+        <div>
+          <span class="badge" style="margin-bottom:4px;">0${o.id} · ${o.tag}</span>
+          <h3>${o.name}</h3>
+          <p>${o.desc}</p>
+        </div>
+      </div>
+    `).join("");
+
+    function renderVectors() {
+      document.getElementById("vector-grid").innerHTML = OPTIONS.map(o => `
+        <button type="button" class="card clickable ${o.id === selectedId ? "selected" : ""}" data-id="${o.id}">
+          <div class="svg-well"><img src="${o.svg}" alt="${o.name} SVG" width="64" height="64" /></div>
+          <div>
+            <h3>0${o.id} · ${o.name}</h3>
+            <p>${o.id === selectedId ? "Active in scale test below" : "Click to preview scales"}</p>
+          </div>
+        </button>
+      `).join("");
+
+      document.querySelectorAll("#vector-grid button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedId = Number(btn.getAttribute("data-id"));
+          renderVectors();
+          renderScale();
+        });
+      });
+    }
+
+    function renderScale() {
+      const item = OPTIONS.find(o => o.id === selectedId);
+      document.getElementById("scale-strip").innerHTML = [16, 24, 48, 96].map(sz => `
+        <div class="scale-item">
+          <img src="${item.svg}" alt="${item.name} at ${sz}px" width="${sz}" height="${sz}" />
+          <span>${sz}px</span>
+        </div>
+      `).join("");
+    }
+
+    document.querySelectorAll("[data-surface]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-surface");
+        root.classList.remove("dark", "mono");
+        if (mode === "dark") root.classList.add("dark");
+        if (mode === "mono") root.classList.add("mono");
+        document.querySelectorAll("[data-surface]").forEach(b => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    renderVectors();
+    renderScale();
+  </script>
+</body>
+</html>

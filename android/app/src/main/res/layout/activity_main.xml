@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_stage"
+    android:clipToPadding="true">
+
+    <include
+        android:id="@+id/screenSplash"
+        layout="@layout/screen_splash" />
+
+    <include
+        android:id="@+id/screenOnboarding"
+        layout="@layout/screen_onboarding"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenPermissions"
+        layout="@layout/screen_permissions"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenCaregiverSetup"
+        layout="@layout/screen_caregiver_setup"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenHome"
+        layout="@layout/screen_home"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenSkyLive"
+        layout="@layout/screen_skylive"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenLanguageVoice"
+        layout="@layout/screen_language_voice"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenSettings"
+        layout="@layout/screen_settings"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenConnectivity"
+        layout="@layout/screen_connectivity"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenPrivacy"
+        layout="@layout/screen_privacy"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenCompletion"
+        layout="@layout/screen_completion"
+        android:visibility="gone" />
+
+    <include
+        android:id="@+id/screenError"
+        layout="@layout/screen_error"
+        android:visibility="gone" />
+
+</FrameLayout>

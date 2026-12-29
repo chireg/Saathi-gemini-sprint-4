@@ -1,0 +1,50 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+server/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Web
+node_modules/
+web/node_modules/
+web/dist/
+web/playwright-report/
+web/test-results/
+
+# Android / Gradle
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local agent / skill caches & logs
+.gemini/
+*.log
+*.pem
+*.key
+*.p12
+*.crt
+*.secret
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

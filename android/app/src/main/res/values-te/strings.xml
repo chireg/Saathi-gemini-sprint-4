@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">సాథి</string>
+    <string name="app_subtitle">మీ ప్రశాంత వాయిస్ గైడ్</string>
+    <string name="a11y_service_label">సాథి స్క్రీన్ గైడ్</string>
+    <string name="a11y_service_description">మీరు సెషన్ ప్రారంభించినప్పుడు మాత్రమే స్క్రీన్ బటన్లను హైలైట్ చేస్తుంది. ఇది ఎప్పుడూ ట్యాప్ చేయదు, స్క్రీన్‌షాట్లు తీయదు లేదా పాస్‌వర్డ్‌లు, పిన్, ఓటీపీ లేదా బ్యాంకింగ్ యాప్‌లను చదవదు.</string>
+    <string name="notif_channel_name">సాథి చురుకైన మార్గదర్శకత్వం</string>
+    <string name="notif_channel_desc">సాథి వాయిస్ గైడ్ నడుస్తున్నప్పుడు కనిపిస్తుంది</string>
+    <string name="notif_title">సాథి మీకు సహాయం చేస్తోంది</string>
+    <string name="notif_text_listening">మీ మాట కోసం వింటోంది. ముగించడానికి ఆపండి నొక్కండి.</string>
+    <string name="notif_text_paused">సురక్షితంగా ఆగింది. సిద్ధంగా ఉన్నప్పుడు కొనసాగించండి నొక్కండి.</string>
+
+    <string name="action_back">వెనుకకు</string>
+    <string name="action_next">తరువాత</string>
+    <string name="action_skip">ఇప్పుడు దాటవేయి</string>
+    <string name="action_done">పూర్తి</string>
+    <string name="action_finish">ముగించు</string>
+    <string name="action_continue">కొనసాగించు</string>
+    <string name="action_retry">మళ్లీ ప్రయత్నించండి</string>
+    <string name="action_listen">వినండి</string>
+    <string name="action_stop_listening">చదవడం ఆపండి</string>
+    <string name="action_preview_voice">గొంతు వినండి</string>
+    <string name="btn_pause">ఆపండి</string>
+    <string name="btn_resume">కొనసాగించండి</string>
+    <string name="btn_repeat">మళ్లీ చెప్పండి</string>
+    <string name="btn_stop">ముగించు</string>
+    <string name="btn_privacy">గోప్యత</string>
+    <string name="btn_send_text">పంపండి</string>
+    <string name="cue_tap_here">ఇక్కడ నొక్కండి</string>
+    <string name="floating_orb_desc">సాథి సహాయకుడు. జరపడానికి లాగండి లేదా నియంత్రణల కోసం నొక్కండి.</string>
+
+    <string name="splash_tagline">మీ భాషలో సులభమైన, ఒక్కో అడుగు ఫోన్ మార్గదర్శకత్వం.</string>
+    <string name="splash_initializing">సిద్ధమవుతోంది…</string>
+
+    <string name="onboarding_step_1_badge">దశ 1 / 3</string>
+    <string name="onboarding_step_1_title">మీ మాటల్లోనే అడగండి</string>
+    <string name="onboarding_step_1_body">బ్లూటూత్ ఆన్ చేయడం, అక్షరాలు పెద్దవి చేయడం లేదా అలారం పెట్టడం వంటివి సాథిని అడగండి. నియంత్రణ ఎప్పుడూ మీ చేతిలోనే ఉంటుంది.</string>
+    <string name="onboarding_step_2_badge">దశ 2 / 3</string>
+    <string name="onboarding_step_2_title">స్పష్టమైన హైలైట్లు</string>
+    <string name="onboarding_step_2_body">సాథి సరైన బటన్‌ను సున్నితంగా చూపిస్తూ ఒక్కో సులభమైన అడుగు చెబుతుంది. ఇది స్వయంగా ఎప్పుడూ ట్యాప్ చేయదు.</string>
+    <string name="onboarding_step_3_badge">దశ 3 / 3</string>
+    <string name="onboarding_step_3_title">గోప్యతకు మొదటి ప్రాధాన్యత</string>
+    <string name="onboarding_step_3_body">పాస్‌వర్డ్‌లు, ఓటీపీ లేదా బ్యాంకింగ్ స్క్రీన్‌లపై సాథి వెంటనే ఆగి మైక్రోఫోన్‌ను మ్యూట్ చేస్తుంది.</string>
+    <string name="onboarding_get_started">ప్రారంభించండి</string>
+
+    <string name="permissions_title">రెండు సులభమైన అనుమతులు</string>
+    <string name="permissions_subtitle">వీటిని మీరు ఎప్పుడైనా మార్చుకోవచ్చు.</string>
+    <string name="perm_a11y_title">స్క్రీన్ మార్గదర్శకత్వం</string>
+    <string name="perm_a11y_body">సహాయం అడిగినప్పుడు సరైన బటన్‌ను హైలైట్ చేయడానికి ఉపయోగపడుతుంది. ట్యాప్ లేదా స్క్రీన్‌షాట్ తీసుకోదు.</string>
+    <string name="perm_mic_title">మైక్రోఫోన్</string>
+    <string name="perm_mic_body">టైప్ చేయకుండా మాట్లాడి అడగడానికి. మీరు టైప్ చేసి కూడా అడగవచ్చు.</string>
+    <string name="btn_open_a11y">స్క్రీన్ మార్గదర్శకత్వం ఆన్ చేయండి</string>
+    <string name="btn_grant_mic">మైక్రోఫోన్ అనుమతి ఇవ్వండి</string>
+    <string name="status_a11y_on">స్క్రీన్ మార్గదర్శకత్వం ఆన్‌లో ఉంది</string>
+    <string name="status_a11y_off">ఇంకా ఆన్ చేయలేదు</string>
+    <string name="status_mic_on">మైక్రోఫోన్ అనుమతి ఉంది</string>
+    <string name="status_mic_off">అనుమతి లేదు (టైప్ చేయవచ్చు)</string>
+
+    <string name="home_headline">ఈరోజు నేను మీకు ఎలా సహాయం చేయగలను?</string>
+    <string name="home_primary_cta">మాట్లాడటం ప్రారంభించండి</string>
+    <string name="home_tap_to_speak">మాట్లాడటానికి నొక్కండి</string>
+    <string name="home_primary_sublabel">మాట్లాడటానికి లేదా సహాయం కోసం నొక్కండి</string>
+    <string name="home_examples_label">త్వరిత సూచనలు</string>
+    <string name="chip_bluetooth">బ్లూటూత్ ఆన్ చేయండి</string>
+    <string name="chip_bluetooth_short">బ్లూటూత్</string>
+    <string name="chip_text_size">అక్షరాలు పెద్దవి చేయండి</string>
+    <string name="chip_text_size_short">అక్షర పరిమాణం</string>
+    <string name="chip_morning_alarm">ఉదయం అలారం పెట్టండి</string>
+    <string name="chip_alarm_short">అలారం</string>
+    <string name="chip_find_photo">ఫోటో కనుగొనండి</string>
+    <string name="chip_photos_short">ఫోటోలు</string>
+    <string name="home_status_ready">సిద్ధం</string>
+    <string name="home_status_connecting">కనెక్ట్ అవుతోంది</string>
+    <string name="home_status_active">సహాయం నడుస్తోంది</string>
+    <string name="home_status_paused">ఆగింది</string>
+    <string name="home_status_offline">లోకల్ మోడ్</string>
+    <string name="home_nav_language">భాష మరియు గొంతు</string>
+    <string name="home_nav_settings">సెట్టింగ్‌లు</string>
+    <string name="home_privacy_reassurance">నియంత్రణ ఎప్పుడూ మీదే. గోప్యమైన స్క్రీన్‌లపై సాథి ఆగిపోతుంది.</string>
+    <string name="home_type_prompt">బదులుగా టైప్ చేయండి</string>
+    <string name="home_type_instead">టైప్ చేయండి</string>
+
+    <string name="live_state_idle">మీరు సిద్ధంగా ఉన్నప్పుడు</string>
+    <string name="live_state_listening">వింటున్నాను…</string>
+    <string name="live_state_understanding">అర్థం చేసుకుంటున్నాను…</string>
+    <string name="live_state_speaking">మాట్లాడుతున్నాను</string>
+    <string name="live_state_waiting">మీ కోసం వేచి ఉన్నాను</string>
+    <string name="live_state_reconnecting">మళ్లీ కనెక్ట్ అవుతున్నాను…</string>
+    <string name="live_state_privacy">గోప్యత మోడ్ ఆన్‌లో ఉంది</string>
+    <string name="live_state_completed">పూర్తయింది</string>
+
+    <string name="lang_voice_title">భాష మరియు గొంతు</string>
+    <string name="lang_voice_subtitle">స్పష్టంగా వినిపించే భాష మరియు గొంతును ఎంచుకోండి.</string>
+    <string name="settings_title">సెట్టింగ్‌లు</string>
+    <string name="caregiver_title">సంరక్షకుల సెటప్</string>
+    <string name="privacy_title">గోప్యత సారాంశం</string>
+    <string name="privacy_body">మీరు సహాయం అడిగినప్పుడు మాత్రమే సాథి సురక్షిత బటన్ సమాచారాన్ని చూస్తుంది. పాస్‌వర్డ్‌లు, ఓటీపీ, పిన్, కార్డ్ నంబర్లు, బ్యాంకింగ్ యాప్‌లు మరియు స్క్రీన్‌షాట్లు ఎప్పుడూ పంపబడవు.</string>
+    <string name="backend_url_label">కనెక్షన్ చిరునామా</string>
+
+    <string name="reconnecting_banner">కనెక్షన్ పోయింది. నేను మళ్లీ కనెక్ట్ అవుతున్నాను.</string>
+    <string name="connectivity_title">కనెక్షన్ పోయింది. నేను మళ్లీ కనెక్ట్ అవుతున్నాను.</string>
+    <string name="connectivity_body">ఆందోళన వద్దు. కాసేపు ఆగండి, మళ్లీ ప్రయత్నించండి లేదా లోకల్ వాయిస్‌తో కొనసాగండి.</string>
+    <string name="connectivity_retry">మళ్లీ కనెక్ట్ చేయండి</string>
+    <string name="connectivity_local">లోకల్ వాయిస్ వాడండి</string>
+    <string name="connectivity_home">హోమ్‌కు వెళ్లండి</string>
+
+    <string name="privacy_mode_title">గోప్యత మోడ్ ఆన్‌లో ఉంది</string>
+    <string name="privacy_mode_body">మీ వ్యక్తిగత వివరాలు సురక్షితంగా ఉండటానికి హైలైట్లు ఆపబడి మైక్రోఫోన్ మ్యూట్ చేయబడింది. సురక్షిత స్క్రీన్‌కు వచ్చాక క్రింద నొక్కండి.</string>
+    <string name="privacy_mode_resume">సురక్షితంగా కొనసాగించండి</string>
+    <string name="privacy_mode_end">సెషన్ ముగించండి</string>
+
+    <string name="completion_title">పూర్తయింది!</string>
+    <string name="completion_body_default">మీ పని పూర్తయింది. ఇంకేదైనా సహాయం కావాలంటే నేను ఇక్కడే ఉన్నాను.</string>
+    <string name="completion_ask_more">మరో ప్రశ్న అడగండి</string>
+
+    <string name="error_title">చిన్న సమస్య వచ్చింది</string>
+    <string name="error_body_default">ప్రశాంతంగా మళ్లీ ప్రయత్నిద్దాం.</string>
+    <string name="error_mic_denied_fallback">మైక్రోఫోన్ ఆఫ్‌లో ఉంది. మీరు టైప్ చేసి అడగవచ్చు.</string>
+</resources>

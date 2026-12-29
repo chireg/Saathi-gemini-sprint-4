@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacing Scale (4dp .. 48dp) -->
+    <dimen name="space_1">4dp</dimen>
+    <dimen name="space_2">8dp</dimen>
+    <dimen name="space_3">12dp</dimen>
+    <dimen name="space_4">16dp</dimen>
+    <dimen name="space_5">20dp</dimen>
+    <dimen name="space_6">24dp</dimen>
+    <dimen name="space_8">32dp</dimen>
+    <dimen name="space_10">40dp</dimen>
+    <dimen name="space_12">48dp</dimen>
+
+    <!-- Accessibility Touch Targets -->
+    <dimen name="touch_min">48dp</dimen>
+    <dimen name="touch_comfortable">56dp</dimen>
+    <dimen name="touch_primary">64dp</dimen>
+
+    <!-- Elevation (calm, flat-modern) -->
+    <dimen name="elevation_none">0dp</dimen>
+    <dimen name="elevation_card">1dp</dimen>
+    <dimen name="elevation_raised">3dp</dimen>
+    <dimen name="elevation_overlay">8dp</dimen>
+
+    <!-- Orb Sizes -->
+    <dimen name="orb_splash">144dp</dimen>
+    <dimen name="orb_home">136dp</dimen>
+    <dimen name="orb_live">196dp</dimen>
+    <dimen name="orb_floating">56dp</dimen>
+</resources>

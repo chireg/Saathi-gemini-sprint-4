@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 92" width="320" height="92" role="img" aria-labelledby="elem7-title">
+  <title id="elem7-title">Saathi Custom Element — Step Progress Rail</title>
+  <defs>
+    <linearGradient id="elem7-line-done" x1="56" y1="36" x2="160" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F6B46" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <radialGradient id="elem7-active" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#D97706" />
+    </radialGradient>
+  </defs>
+  <!-- Track lines -->
+  <line x1="68" y1="36" x2="146" y2="36" stroke="url(#elem7-line-done)" stroke-width="4.5" stroke-linecap="round" />
+  <line x1="176" y1="36" x2="252" y2="36" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="4.5" stroke-dasharray="6 6" stroke-linecap="round" />
+  <!-- Node 1: Verified Emerald -->
+  <circle cx="54" cy="36" r="15" fill="#0F6B46" />
+  <path d="M48 36.2L52.2 40.4L60.2 31.8" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+  <text x="54" y="72" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#0F6B46">1. Language</text>
+  <!-- Node 2: Active Warm Amber Beacon -->
+  <circle cx="160" cy="36" r="22" fill="#F5B041" fill-opacity="0.22" />
+  <circle cx="160" cy="36" r="15" fill="url(#elem7-active)" stroke="#FFFFFF" stroke-width="2.2" />
+  <text x="160" y="40.5" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="160" y="72" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#92400E">2. Voice Setup</text>
+  <!-- Node 3: Upcoming Calm Mist -->
+  <circle cx="266" cy="36" r="15" fill="#EAF3F2" stroke="#0E5A58" stroke-opacity="0.28" stroke-width="2" />
+  <text x="266" y="40.5" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="13" font-weight="600" fill="#4A5D5B">3</text>
+  <text x="266" y="72" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="500" fill="#4A5D5B">3. Ready</text>
+</svg>

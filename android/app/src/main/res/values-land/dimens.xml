@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Responsive Layout Dimensions (Landscape / Compact Height) -->
+    <dimen name="content_padding_h">24dp</dimen>
+    <dimen name="screen_side_margin">32dp</dimen>
+    <dimen name="orb_hero_home">124dp</dimen>
+    <dimen name="orb_hero_live">132dp</dimen>
+</resources>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="logo1-title">
+  <title id="logo1-title">Saathi Logo Option 1 — Halo Companion</title>
+  <defs>
+    <linearGradient id="logo1-sage" x1="10" y1="8" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="100%" stop-color="#09403F" />
+    </linearGradient>
+    <linearGradient id="logo1-aqua" x1="54" y1="10" x2="10" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#66C7BF" />
+      <stop offset="100%" stop-color="#2AA89B" />
+    </linearGradient>
+    <radialGradient id="logo1-amber" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#FCD34D" />
+      <stop offset="55%" stop-color="#F5B041" />
+      <stop offset="100%" stop-color="#D97706" />
+    </radialGradient>
+    <radialGradient id="logo1-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2AA89B" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#2AA89B" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <!-- Subtle ambient halo -->
+  <circle cx="32" cy="32" r="28" fill="url(#logo1-glow)" />
+  <!-- Upper-left sheltering Deep Ocean-Sage tapered arc -->
+  <path d="M16 44C9.5 34.5 11.2 21.2 20.4 14.3C27.2 9.2 36.2 8.9 43.2 12.8C44.9 13.7 45.2 16 43.8 17.3C42.5 18.6 40.4 18.7 38.8 17.8C33.8 15.1 27.6 15.5 23.1 19.2C16.9 24.3 15.8 33.4 20.4 39.8C21.6 41.5 21.2 43.8 19.5 44.9C18.3 45.7 16.8 45.3 16 44Z" fill="url(#logo1-sage)" />
+  <!-- Lower-right luminous Aqua interlocking arc forming open S-flow -->
+  <path d="M48 20C54.5 29.5 52.8 42.8 43.6 49.7C36.8 54.8 27.8 55.1 20.8 51.2C19.1 50.3 18.8 48 20.2 46.7C21.5 45.4 23.6 45.3 25.2 46.2C30.2 48.9 36.4 48.5 40.9 44.8C47.1 39.7 48.2 30.6 43.6 24.2C42.4 22.5 42.8 20.2 44.5 19.1C45.7 18.3 47.2 18.7 48 20Z" fill="url(#logo1-aqua)" />
+  <!-- Inner calm S-bridge highlight -->
+  <path d="M24 37C26.5 31.5 30 30.5 34.2 30.5C37.5 30.5 39.8 28.8 41.2 26" fill="none" stroke="#0E5A58" stroke-width="3.6" stroke-linecap="round" stroke-opacity="0.28" />
+  <!-- Warm Amber guiding cue dot -->
+  <circle cx="38.5" cy="25.5" r="5.6" fill="url(#logo1-amber)" />
+  <circle cx="36.8" cy="23.8" r="1.6" fill="#FFFFFF" fill-opacity="0.72" />
+</svg>

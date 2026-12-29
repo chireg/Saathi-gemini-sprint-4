@@ -1,0 +1,1289 @@
+import React, { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  SaathiAudioPipeline,
+  type MicStatus,
+} from "./audio/audioPipeline";
+import {
+  buildControlsPayload,
+  clockReducer,
+  computeControlsFingerprint,
+  createInitialClockState,
+  type ClockAction,
+} from "./clock/clockReducer";
+import { Button, Select } from "./components/ui";
+import { FloatingAssistant } from "./components/FloatingAssistant";
+import type { RectBox } from "./components/floatingPosition";
+import { GuidanceBar } from "./components/GuidanceBar";
+import type { SkyLiveState } from "./components/SkyLiveVisualizer";
+import { HighlightOverlay } from "./components/HighlightOverlay";
+import { CaregiverSetupScreen } from "./components/screens/CaregiverSetupScreen";
+import { CompletionScreen } from "./components/screens/CompletionScreen";
+import { ConnectivityScreen } from "./components/screens/ConnectivityScreen";
+import { ErrorEmptyScreen } from "./components/screens/ErrorEmptyScreen";
+import { HomeScreen, type ExamplePrompt } from "./components/screens/HomeScreen";
+import { GlobeIcon, SaathiMark, SettingsIcon } from "./components/screens/Icons";
+import { LanguageVoiceScreen } from "./components/screens/LanguageVoiceScreen";
+import { MultiAppPhone } from "./components/screens/MultiAppPhone";
+import { OnboardingScreen } from "./components/screens/OnboardingScreen";
+import { PermissionScreen } from "./components/screens/PermissionScreen";
+import { PrivacyModeScreen } from "./components/screens/PrivacyModeScreen";
+import {
+  SettingsScreen,
+  type FontScaleMode,
+  type ThemeMode,
+} from "./components/screens/SettingsScreen";
+import { SplashScreen } from "./components/screens/SplashScreen";
+import {
+  EXPERIMENTAL_LOCALES,
+  PRIORITY_LOCALES,
+  applyDocumentLanguage,
+  getLanguageEntry,
+  loadSavedLocale,
+  saveLocale,
+} from "./languages";
+import {
+  WEB_SIM_APP_ID,
+  buildWebSocketUrl,
+  parseServerMessageV2,
+  serializeClientMessageV2,
+  type ActiveSessionMode,
+  type AgentGuidanceMessage,
+  type ClientMessageV2,
+  type GoalMessage,
+  type GoalSpec,
+  type HighlightMessage,
+  type HighlightResultMessage,
+  type SessionStatus,
+} from "./protocol";
+import {
+  buildScreenObservation,
+  createInitialMultiAppState,
+  multiAppReducer,
+  type MultiAppAction,
+} from "./simulator/multiAppSimulator";
+
+const CONTROLS_DEBOUNCE_MS = 120;
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000] as const;
+
+type OverlayView =
+  | "home"
+  | "settings"
+  | "language_voice"
+  | "caregiver"
+  | "permissions"
+  | "privacy_preview"
+  | "splash";
+
+function toGoalSpec(goal: GoalMessage | null): GoalSpec | null {
+  if (!goal || !goal.confirmed) return null;
+  return {
+    hour24: goal.hour24,
+    minute: goal.minute,
+    days: goal.days,
+    enabled: goal.enabled,
+  };
+}
+
+function loadStorage<T extends string>(key: string, fallback: T): T {
+  try {
+    const val = window.localStorage.getItem(key);
+    return (val as T) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveStorage(key: string, val: string): void {
+  try {
+    window.localStorage.setItem(key, val);
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+}
+
+export const App: React.FC = () => {
+  const [locale, setLocale] = useState<string>(() => loadSavedLocale());
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    loadStorage<ThemeMode>("saathi.theme", "system")
+  );
+  const [fontScale, setFontScale] = useState<FontScaleMode>(() =>
+    loadStorage<FontScaleMode>("saathi.fontScale", "100")
+  );
+  const [reducedMotion, setReducedMotion] = useState<boolean>(
+    () => loadStorage<string>("saathi.reducedMotion", "false") === "true"
+  );
+  const [voiceId, setVoiceId] = useState<string>(() =>
+    loadStorage("saathi.voiceId", "Fola")
+  );
+  const [speechRate, setSpeechRate] = useState<number>(() => {
+    const saved = Number(loadStorage("saathi.speechRate", "1.0"));
+    return Number.isFinite(saved) && saved >= 0.5 && saved <= 2.0 ? saved : 1.0;
+  });
+
+  const [clockState, dispatchClock] = useReducer(
+    clockReducer,
+    undefined,
+    createInitialClockState
+  );
+  const [multiState, dispatchMulti] = useReducer(
+    multiAppReducer,
+    undefined,
+    createInitialMultiAppState
+  );
+
+  const [activeView, setActiveView] = useState<OverlayView>("home");
+  const [sessionActive, setSessionActive] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [status, setStatus] = useState<SessionStatus>("disconnected");
+  const [activeMode, setActiveMode] = useState<ActiveSessionMode | null>(null);
+  const [micStatus, setMicStatus] = useState<MicStatus>("ready");
+  const [captionText, setCaptionText] = useState("");
+  const [captionStatus, setCaptionStatus] = useState<
+    "idle" | "active" | "completed" | "clarify" | "stuck"
+  >("idle");
+  const [goal, setGoal] = useState<GoalMessage | null>(null);
+  const [guidanceRev, setGuidanceRev] = useState(0);
+  const [highlight, setHighlight] = useState<HighlightMessage | null>(null);
+  const [v2Guidance, setV2Guidance] = useState<AgentGuidanceMessage | null>(null);
+  const [highlightBox, setHighlightBox] = useState<RectBox | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [privacyActive, setPrivacyActive] = useState(false);
+  const [completedSummary, setCompletedSummary] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [reconnecting, setReconnecting] = useState({
+    active: false,
+    attempt: 0,
+    maxAttempts: RECONNECT_DELAYS_MS.length,
+  });
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const pipelineRef = useRef<SaathiAudioPipeline | null>(null);
+  const lastFingerprintRef = useRef<string>("");
+  const controlsTimerRef = useRef<number | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const intentionalStopRef = useRef(false);
+  const pendingTextRef = useRef<string | null>(null);
+
+  const clockStateRef = useRef(clockState);
+  const multiStateRef = useRef(multiState);
+  const goalRef = useRef(goal);
+  const guidanceRevRef = useRef(guidanceRev);
+  const localeRef = useRef(locale);
+  const sessionActiveRef = useRef(sessionActive);
+  const activeModeRef = useRef(activeMode);
+  const statusRef = useRef(status);
+  const privacyActiveRef = useRef(privacyActive);
+  const voiceIdRef = useRef(voiceId);
+  const speechRateRef = useRef(speechRate);
+
+  clockStateRef.current = clockState;
+  multiStateRef.current = multiState;
+  goalRef.current = goal;
+  guidanceRevRef.current = guidanceRev;
+  localeRef.current = locale;
+  sessionActiveRef.current = sessionActive;
+  activeModeRef.current = activeMode;
+  statusRef.current = status;
+  privacyActiveRef.current = privacyActive;
+  voiceIdRef.current = voiceId;
+  speechRateRef.current = speechRate;
+
+  const langEntry = getLanguageEntry(locale);
+  const strings = langEntry.strings;
+
+  useEffect(() => {
+    applyDocumentLanguage(locale);
+  }, [locale]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    saveStorage("saathi.theme", theme);
+    if (theme !== "system") {
+      root.setAttribute("data-theme", theme);
+      root.setAttribute("data-resolved-theme", theme);
+      return;
+    }
+
+    root.removeAttribute("data-theme");
+    const mql =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    const applyResolved = (isDark: boolean) => {
+      root.setAttribute("data-resolved-theme", isDark ? "dark" : "light");
+    };
+    applyResolved(mql?.matches ?? false);
+    if (!mql) return;
+
+    const listener = (ev: MediaQueryListEvent) => applyResolved(ev.matches);
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", listener);
+      return () => mql.removeEventListener("change", listener);
+    }
+    mql.addListener(listener);
+    return () => mql.removeListener(listener);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-font-scale", fontScale);
+    saveStorage("saathi.fontScale", fontScale);
+  }, [fontScale]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-reduced-motion", String(reducedMotion));
+    saveStorage("saathi.reducedMotion", String(reducedMotion));
+  }, [reducedMotion]);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const sendJson = useCallback((msg: ClientMessageV2): boolean => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    const encoded = serializeClientMessageV2(msg);
+    ws.send(encoded);
+    return true;
+  }, []);
+
+  const sendControlsSnapshot = useCallback(
+    (force = false) => {
+      if (privacyActiveRef.current) return;
+      const payload = buildControlsPayload(
+        clockStateRef.current,
+        goalRef.current?.goalRev ?? 0,
+        guidanceRevRef.current
+      );
+      const fp = computeControlsFingerprint(payload);
+      if (!force && fp === lastFingerprintRef.current) {
+        return;
+      }
+      if (sendJson(payload)) {
+        lastFingerprintRef.current = fp;
+      }
+    },
+    [sendJson]
+  );
+
+  const sendScreenObservation = useCallback(
+    (nextState = multiStateRef.current) => {
+      if (!sessionActiveRef.current) return;
+      const obs = buildScreenObservation(
+        nextState,
+        goalRef.current?.goalRev ?? 0,
+        guidanceRevRef.current
+      );
+      sendJson(obs);
+    },
+    [sendJson]
+  );
+
+  const interruptAndClear = useCallback(
+    (reason: "barge_in" | "user_action" | "language_change" | "goal_change") => {
+      setHighlight(null);
+      setV2Guidance(null);
+      const gen = pipelineRef.current ? pipelineRef.current.guard.interrupt() : 0;
+      sendJson({ type: "interrupt", reason, playbackGen: gen });
+    },
+    [sendJson]
+  );
+
+  const enterPrivacyMode = useCallback(
+    (reason: string) => {
+      setPrivacyActive(true);
+      setHighlight(null);
+      setV2Guidance(null);
+      pipelineRef.current?.guard.interrupt();
+      pipelineRef.current?.stop();
+      setStatus("paused");
+      sendJson({
+        type: "privacy_state",
+        active: true,
+        reason,
+        micMuted: true,
+        userConfirmedResume: false,
+      });
+    },
+    [sendJson]
+  );
+
+  const resumeFromPrivacy = useCallback(() => {
+    setPrivacyActive(false);
+    if (multiStateRef.current.activeApp === "banking") {
+      dispatchMulti({ type: "SWITCH_APP", app: "settings" });
+    }
+    sendJson({
+      type: "privacy_state",
+      active: false,
+      reason: "user_confirmed_safe_resume",
+      micMuted: false,
+      userConfirmedResume: true,
+    });
+    if (sessionActiveRef.current) {
+      setStatus("listening");
+      if (activeModeRef.current) {
+        pipelineRef.current?.start(activeModeRef.current, localeRef.current).catch(() => undefined);
+      }
+      sendControlsSnapshot(true);
+    }
+  }, [sendControlsSnapshot, sendJson]);
+
+  const handlePreviewVoice = useCallback(
+    (nextVoiceId: string, rate: number) => {
+      pipelineRef.current?.previewVoice(nextVoiceId, rate, localeRef.current);
+    },
+    []
+  );
+
+  const handleVoiceChange = useCallback(
+    (nextVoiceId: string) => {
+      setVoiceId(nextVoiceId);
+      voiceIdRef.current = nextVoiceId;
+      saveStorage("saathi.voiceId", nextVoiceId);
+      pipelineRef.current?.setVoiceConfig(nextVoiceId, speechRateRef.current);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        sendJson({
+          type: "voice_config",
+          locale: localeRef.current,
+          voiceId: nextVoiceId,
+          speechRate: speechRateRef.current,
+        });
+      }
+    },
+    [sendJson]
+  );
+
+  const handleSpeechRateChange = useCallback(
+    (nextRate: number) => {
+      const clamped = Number(Math.max(0.65, Math.min(1.5, nextRate)).toFixed(2));
+      setSpeechRate(clamped);
+      speechRateRef.current = clamped;
+      saveStorage("saathi.speechRate", String(clamped));
+      pipelineRef.current?.setVoiceConfig(voiceIdRef.current, clamped);
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        sendJson({
+          type: "voice_config",
+          locale: localeRef.current,
+          voiceId: voiceIdRef.current,
+          speechRate: clamped,
+        });
+      }
+      // Play immediate short preview feedback when user changes speaking pace
+      const paceWord =
+        clamped <= 0.85 ? "Slow pace." : clamped >= 1.2 ? "Brisk pace." : "Normal pace.";
+      pipelineRef.current?.previewVoice(
+        voiceIdRef.current,
+        clamped,
+        localeRef.current,
+        `${paceWord} I am ${voiceIdRef.current}.`
+      );
+    },
+    [sendJson]
+  );
+
+  // Initialize audio pipeline once
+  useEffect(() => {
+    const pipeline = new SaathiAudioPipeline({
+      onPcmChunk: (buf) => {
+        if (privacyActiveRef.current) return;
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(buf);
+        }
+      },
+      onTranscriptInput: (text) => {
+        if (privacyActiveRef.current) return;
+        sendJson({
+          type: "text_input",
+          text,
+          screenRev: clockStateRef.current.screenRev,
+          goalRev: goalRef.current?.goalRev ?? 0,
+        });
+      },
+      onBargeIn: () => {
+        setHighlight(null);
+        sendJson({
+          type: "interrupt",
+          reason: "barge_in",
+          playbackGen: pipeline.guard.generation,
+        });
+      },
+      onMicStatusChange: (nextStatus) => {
+        setMicStatus(nextStatus);
+      },
+      onError: (code) => {
+        const s = getLanguageEntry(localeRef.current).strings;
+        if (code === "mic_denied") {
+          setErrorText(s.errorMicDenied);
+        } else if (code === "mic_unavailable") {
+          setErrorText(s.errorMicUnavailable);
+        } else {
+          setErrorText(s.errorSpeechUnsupported);
+        }
+      },
+    });
+    pipeline.setVoiceConfig(voiceIdRef.current, speechRateRef.current);
+    pipelineRef.current = pipeline;
+
+    return () => {
+      intentionalStopRef.current = true;
+      clearReconnectTimer();
+      pipeline.dispose();
+      pipelineRef.current = null;
+      if (controlsTimerRef.current !== null) {
+        window.clearTimeout(controlsTimerRef.current);
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [clearReconnectTimer, sendJson]);
+
+  const handleServerMessage = useCallback(
+    (raw: string) => {
+      const msg = parseServerMessageV2(raw);
+      if (!msg) return;
+
+      switch (msg.type) {
+        case "session_ready": {
+          reconnectAttemptRef.current = 0;
+          setIsConnecting(false);
+          setReconnecting({
+            active: false,
+            attempt: 0,
+            maxAttempts: RECONNECT_DELAYS_MS.length,
+          });
+          setActiveMode(msg.mode);
+          setSessionActive(true);
+          setShowOnboarding(false);
+          setCompletedSummary(null);
+          setStatus("listening");
+          setErrorText(null);
+          lastFingerprintRef.current = "";
+          sendControlsSnapshot(true);
+
+          pipelineRef.current?.start(msg.mode, localeRef.current).catch(() => undefined);
+
+          if (pendingTextRef.current) {
+            const textToSend = pendingTextRef.current;
+            pendingTextRef.current = null;
+            sendJson({
+              type: "text_input",
+              text: textToSend,
+              screenRev: clockStateRef.current.screenRev,
+              goalRev: goalRef.current?.goalRev ?? 0,
+            });
+          }
+          break;
+        }
+        case "state": {
+          pipelineRef.current?.guard.syncServerGen(msg.playbackGen);
+          setStatus(msg.status);
+          break;
+        }
+        case "session_state": {
+          pipelineRef.current?.guard.syncServerGen(msg.playbackGen);
+          if (msg.phase === "PRIVACY_RESTRICTED") {
+            setPrivacyActive(true);
+            setHighlight(null);
+            setStatus("paused");
+          } else if (msg.phase === "LISTENING") {
+            setStatus("listening");
+          } else if (msg.phase === "PROCESSING") {
+            setStatus("thinking");
+          } else if (msg.phase === "SPEAKING") {
+            setStatus("speaking");
+          } else if (msg.phase === "PAUSED" || msg.phase === "WAITING_FOR_USER") {
+            setStatus("paused");
+          } else if (msg.phase === "TERMINATED") {
+            setSessionActive(false);
+            setStatus("disconnected");
+          }
+          break;
+        }
+        case "goal": {
+          setGoal(msg);
+          break;
+        }
+        case "hint": {
+          setGuidanceRev((prev) => {
+            const next = Math.max(prev, msg.guidanceRev);
+            guidanceRevRef.current = next;
+            return next;
+          });
+          setCaptionText(msg.text);
+          setCaptionStatus(msg.status);
+          if (msg.speak && !privacyActiveRef.current) {
+            pipelineRef.current?.speakHint(msg.text, msg.locale, msg.playbackGen);
+          }
+          break;
+        }
+        case "agent_guidance": {
+          setGuidanceRev((prev) => {
+            const next = Math.max(prev, msg.guidanceRev);
+            guidanceRevRef.current = next;
+            return next;
+          });
+          setV2Guidance(msg);
+          setCaptionText(msg.spokenInstruction);
+          setCaptionStatus(msg.clarificationNeeded ? "clarify" : "active");
+          if (msg.safetyClassification === "privacy_blocked") {
+            setPrivacyActive(true);
+            setHighlight(null);
+          }
+          break;
+        }
+        case "task_completed": {
+          setCompletedSummary(msg.summary);
+          setCaptionText(msg.summary);
+          setCaptionStatus("completed");
+          setHighlight(null);
+          setV2Guidance(null);
+          break;
+        }
+        case "highlight": {
+          if (!privacyActiveRef.current) {
+            setHighlight(msg);
+          }
+          break;
+        }
+        case "clear_highlight": {
+          setHighlight(null);
+          setV2Guidance(null);
+          setGuidanceRev((prev) => {
+            const next = Math.max(prev, msg.guidanceRev);
+            guidanceRevRef.current = next;
+            return next;
+          });
+          pipelineRef.current?.guard.syncServerGen(msg.playbackGen);
+          break;
+        }
+        case "transcript": {
+          if (msg.role === "assistant" && msg.text.trim() !== "") {
+            setCaptionText(msg.text);
+          }
+          break;
+        }
+        case "typed_error": {
+          setErrorText(msg.userMessage || getLanguageEntry(localeRef.current).strings.errorGeneric);
+          break;
+        }
+        case "error": {
+          setErrorText(msg.message || getLanguageEntry(localeRef.current).strings.errorGeneric);
+          break;
+        }
+        case "stopped": {
+          intentionalStopRef.current = true;
+          clearReconnectTimer();
+          setHighlight(null);
+          setV2Guidance(null);
+          pipelineRef.current?.stop();
+          setSessionActive(false);
+          setStatus("disconnected");
+          break;
+        }
+      }
+    },
+    [clearReconnectTimer, sendControlsSnapshot, sendJson]
+  );
+
+  const connectAndStart = useCallback(
+    async (isReconnect = false) => {
+      if (!isReconnect) {
+        intentionalStopRef.current = false;
+        reconnectAttemptRef.current = 0;
+        clearReconnectTimer();
+        setErrorText(null);
+      }
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        return;
+      }
+
+      setIsConnecting(true);
+      const micAvailable = (await pipelineRef.current?.checkMicAvailability()) ?? false;
+      const wsUrl = buildWebSocketUrl();
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = "arraybuffer";
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        sendJson({
+          type: "start",
+          clientKind: "web_sim",
+          locale: localeRef.current,
+          micAvailable,
+          goal: toGoalSpec(goalRef.current),
+          mode: "auto",
+        });
+        sendJson({
+          type: "voice_config",
+          locale: localeRef.current,
+          voiceId: voiceIdRef.current,
+          speechRate: speechRateRef.current,
+        });
+      };
+
+      ws.onmessage = (event) => {
+        if (typeof event.data === "string") {
+          handleServerMessage(event.data);
+        } else if (event.data instanceof ArrayBuffer && !privacyActiveRef.current) {
+          const gen = pipelineRef.current?.guard.generation ?? 0;
+          pipelineRef.current?.enqueuePcm24k(event.data, gen);
+        }
+      };
+
+      ws.onerror = () => {
+        setIsConnecting(false);
+        if (!sessionActiveRef.current) {
+          setErrorText(getLanguageEntry(localeRef.current).strings.errorConnection);
+        }
+      };
+
+      ws.onclose = () => {
+        setIsConnecting(false);
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        setHighlight(null);
+        setV2Guidance(null);
+        pipelineRef.current?.stop();
+
+        if (!intentionalStopRef.current && sessionActiveRef.current) {
+          const attemptIdx = reconnectAttemptRef.current;
+          if (attemptIdx < RECONNECT_DELAYS_MS.length) {
+            const delayMs = RECONNECT_DELAYS_MS[attemptIdx];
+            reconnectAttemptRef.current = attemptIdx + 1;
+            setStatus("paused");
+            setReconnecting({
+              active: true,
+              attempt: attemptIdx + 1,
+              maxAttempts: RECONNECT_DELAYS_MS.length,
+            });
+            clearReconnectTimer();
+            reconnectTimerRef.current = window.setTimeout(() => {
+              reconnectTimerRef.current = null;
+              connectAndStart(true).catch(() => undefined);
+            }, delayMs);
+            return;
+          }
+
+          setReconnecting({
+            active: false,
+            attempt: RECONNECT_DELAYS_MS.length,
+            maxAttempts: RECONNECT_DELAYS_MS.length,
+          });
+          setStatus("paused");
+          setErrorText(getLanguageEntry(localeRef.current).strings.reconnectFailedBanner);
+          return;
+        }
+
+        setReconnecting({
+          active: false,
+          attempt: 0,
+          maxAttempts: RECONNECT_DELAYS_MS.length,
+        });
+        setSessionActive(false);
+        setStatus("disconnected");
+      };
+    },
+    [clearReconnectTimer, handleServerMessage, sendJson]
+  );
+
+  const handlePause = useCallback(() => {
+    setHighlight(null);
+    pipelineRef.current?.guard.interrupt();
+    pipelineRef.current?.stop();
+    sendJson({ type: "pause", reason: "user_pause" });
+    setStatus("paused");
+  }, [sendJson]);
+
+  const handleStop = useCallback(() => {
+    intentionalStopRef.current = true;
+    clearReconnectTimer();
+    setReconnecting({
+      active: false,
+      attempt: 0,
+      maxAttempts: RECONNECT_DELAYS_MS.length,
+    });
+    setHighlight(null);
+    setV2Guidance(null);
+    setPrivacyActive(false);
+    pipelineRef.current?.stop();
+    sendJson({ type: "stop", reason: "user_stop" });
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setSessionActive(false);
+    setStatus("disconnected");
+  }, [clearReconnectTimer, sendJson]);
+
+  const handleStart = useCallback(() => {
+    setActiveView("home");
+    setCompletedSummary(null);
+    pipelineRef.current?.unlockPlayback();
+    connectAndStart(false).catch(() => undefined);
+  }, [connectAndStart]);
+
+  const handleResume = useCallback(() => {
+    pipelineRef.current?.unlockPlayback();
+    setErrorText(null);
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      connectAndStart(false).catch(() => undefined);
+      return;
+    }
+    sendJson({ type: "resume", reason: "user_resume" });
+    setStatus("listening");
+    if (activeModeRef.current) {
+      pipelineRef.current?.start(activeModeRef.current, localeRef.current).catch(() => undefined);
+    }
+    sendControlsSnapshot(true);
+  }, [connectAndStart, sendControlsSnapshot, sendJson]);
+
+  const handleRepeat = useCallback(() => {
+    sendJson({
+      type: "repeat",
+      screenRev: clockStateRef.current.screenRev,
+      goalRev: goalRef.current?.goalRev ?? 0,
+      guidanceRev: guidanceRevRef.current,
+    });
+  }, [sendJson]);
+
+  const handleLocaleChange = useCallback(
+    (nextLocale: string) => {
+      setLocale(nextLocale);
+      saveLocale(nextLocale);
+      applyDocumentLanguage(nextLocale);
+      pipelineRef.current?.setLocale(nextLocale);
+      if (sessionActiveRef.current) {
+        interruptAndClear("language_change");
+        sendJson({ type: "language", locale: nextLocale, source: "manual" });
+      }
+    },
+    [interruptAndClear, sendJson]
+  );
+
+  const handleSendText = useCallback(
+    (text: string) => {
+      pipelineRef.current?.unlockPlayback();
+      setErrorText(null);
+      setCompletedSummary(null);
+      if (!sessionActiveRef.current) {
+        pendingTextRef.current = text;
+        connectAndStart(false).catch(() => undefined);
+        return;
+      }
+      interruptAndClear("barge_in");
+      sendJson({
+        type: "text_input",
+        text,
+        screenRev: clockStateRef.current.screenRev,
+        goalRev: goalRef.current?.goalRev ?? 0,
+      });
+    },
+    [connectAndStart, interruptAndClear, sendJson]
+  );
+
+  const handlePickExample = useCallback(
+    (example: ExamplePrompt) => {
+      dispatchMulti({ type: "SWITCH_APP", app: example.app });
+      if (example.app === "settings" && example.id === "ex_text_size") {
+        dispatchMulti({ type: "OPEN_DISPLAY_SETTINGS", open: true });
+      }
+      if (example.app === "settings" && example.id === "ex_bluetooth") {
+        dispatchMulti({ type: "OPEN_DISPLAY_SETTINGS", open: false });
+      }
+      setCaptionText(
+        example.app === "clock"
+          ? "Ready to help set your morning alarm."
+          : `Opened ${example.app.charAt(0).toUpperCase() + example.app.slice(1)}. Ready for "${example.label}".`
+      );
+      setCaptionStatus("active");
+      if (sessionActiveRef.current) {
+        sendJson({
+          type: "task_intent",
+          intentText: example.prompt,
+          locale: localeRef.current,
+          screenVersion: multiStateRef.current.screenVersion + 1,
+          goalRev: goalRef.current?.goalRev ?? 0,
+        });
+      }
+    },
+    [sendJson]
+  );
+
+  const handleClockAction = useCallback(
+    (action: ClockAction) => {
+      setHighlight(null);
+      if (
+        sessionActiveRef.current &&
+        statusRef.current !== "paused" &&
+        action.type !== "SET_LOCAL_LABEL"
+      ) {
+        interruptAndClear("user_action");
+      }
+      dispatchClock(action);
+    },
+    [interruptAndClear]
+  );
+
+  const handleMultiAction = useCallback(
+    (action: MultiAppAction) => {
+      setV2Guidance(null);
+      setHighlight(null);
+      const next = multiAppReducer(multiStateRef.current, action);
+      dispatchMulti(action);
+
+      if (action.type === "SWITCH_APP") {
+        // Always clear stale simulated guidance when switching apps
+        setCaptionText("");
+        setCaptionStatus("idle");
+        if (action.app === "banking") {
+          enterPrivacyMode("sensitive_banking_screen");
+          sendScreenObservation(next);
+          return;
+        }
+      }
+
+      if (privacyActiveRef.current && action.type === "SWITCH_APP" && action.app !== "banking") {
+        setPrivacyActive(false);
+      }
+
+      if (action.type === "SET_TEXT_SIZE") {
+        setCaptionText(`Text size updated to ${action.percent}%.`);
+        setCaptionStatus("completed");
+      } else if (action.type === "TOGGLE_BLUETOOTH") {
+        setCaptionText(
+          next.settings.bluetoothEnabled
+            ? "Bluetooth is now turned on."
+            : "Bluetooth is now turned off."
+        );
+        setCaptionStatus("active");
+      }
+
+      if (sessionActiveRef.current) {
+        sendScreenObservation(next);
+      }
+    },
+    [enterPrivacyMode, sendScreenObservation]
+  );
+
+  const handleResetDemo = useCallback(() => {
+    setHighlight(null);
+    setV2Guidance(null);
+    setPrivacyActive(false);
+    setCompletedSummary(null);
+    lastFingerprintRef.current = "";
+    dispatchClock({ type: "RESET_DEMO" });
+    setGoal(null);
+    setGuidanceRev(0);
+    guidanceRevRef.current = 0;
+    setCaptionText("");
+    setCaptionStatus("idle");
+    setErrorText(null);
+  }, []);
+
+  // Debounce Clock v1 controls observation (120 ms)
+  useEffect(() => {
+    if (!sessionActive || status === "paused" || privacyActive) return;
+    if (controlsTimerRef.current !== null) {
+      window.clearTimeout(controlsTimerRef.current);
+    }
+    controlsTimerRef.current = window.setTimeout(() => {
+      controlsTimerRef.current = null;
+      sendControlsSnapshot(false);
+    }, CONTROLS_DEBOUNCE_MS);
+
+    return () => {
+      if (controlsTimerRef.current !== null) {
+        window.clearTimeout(controlsTimerRef.current);
+      }
+    };
+  }, [clockState.screenRev, sessionActive, status, privacyActive, sendControlsSnapshot]);
+
+  const handleHighlightResult = useCallback(
+    (result: HighlightResultMessage) => {
+      if (result.rendered) {
+        setGuidanceRev((prev) => {
+          const next = Math.max(prev, result.guidanceRev);
+          guidanceRevRef.current = next;
+          return next;
+        });
+      }
+      sendJson(result);
+    },
+    [sendJson]
+  );
+
+  const modeLabel =
+    activeMode === "gemini_live"
+      ? strings.modeGeminiLive
+      : activeMode === "fixture"
+        ? "Demo Mode"
+        : "Local Voice Mode";
+
+  const currentSkyState: SkyLiveState = privacyActive
+    ? "privacy_mode"
+    : reconnecting.active
+      ? "reconnecting"
+      : captionStatus === "completed"
+        ? "completed"
+        : !sessionActive
+          ? "idle"
+          : status === "listening"
+            ? "listening"
+            : status === "thinking"
+              ? "understanding"
+              : status === "speaking"
+                ? "speaking"
+                : status === "paused"
+                  ? "waiting_for_user"
+                  : "idle";
+
+  return (
+    <div className="app-shell" dir={langEntry.dir} data-sky-state={currentSkyState}>
+      <div className="ambient-bg" aria-hidden="true">
+        <span className="pool pool-1" />
+        <span className="pool pool-2" />
+        <span className="pool pool-3" />
+      </div>
+      <header className="app-header">
+        <div className="header-inner">
+          <div className="header-brand">
+            <span className="brand-emblem" aria-hidden="true">
+              <SaathiMark size={44} />
+            </span>
+            <div>
+              <h1 className="brand-title">{strings.appName}</h1>
+              <p className="brand-tagline">Calm voice-first step-by-step guide</p>
+            </div>
+          </div>
+
+          <div className="header-controls">
+            <div className="header-lang-wrap">
+              <label htmlFor="saathi-locale-select" className="sr-only">
+                {strings.languageLabel}
+              </label>
+              <Select
+                id="saathi-locale-select"
+                className="header-lang-select"
+                selectClassName="language-select"
+                value={locale}
+                onChange={(e) => handleLocaleChange(e.target.value)}
+                aria-label={strings.languageLabel}
+              >
+                <optgroup label="Priority">
+                  {PRIORITY_LOCALES.map((entry) => (
+                    <option key={entry.locale} value={entry.locale}>
+                      {entry.nativeName} — {entry.englishName}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Experimental (voice)">
+                  {EXPERIMENTAL_LOCALES.map((entry) => (
+                    <option key={entry.locale} value={entry.locale}>
+                      {entry.nativeName} — {entry.englishName} (experimental)
+                    </option>
+                  ))}
+                </optgroup>
+              </Select>
+            </div>
+
+            <span className="mode-chip" data-testid="mode-badge">
+              {modeLabel}
+            </span>
+
+            <button
+              type="button"
+              className="btn-icon header-icon-btn"
+              onClick={() =>
+                setActiveView((prev) => (prev === "language_voice" ? "home" : "language_voice"))
+              }
+              aria-label="Language and voice settings"
+              data-testid="open-language-voice-btn"
+            >
+              <GlobeIcon size={19} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-icon header-icon-btn"
+              onClick={() =>
+                setActiveView((prev) => (prev === "settings" ? "home" : "settings"))
+              }
+              aria-label="Settings"
+              data-testid="open-settings-btn"
+            >
+              <SettingsIcon size={19} />
+            </button>
+
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="header-guide-btn"
+              onClick={() => {
+                setActiveView("home");
+                setShowOnboarding((prev) => !prev);
+              }}
+              aria-expanded={showOnboarding}
+              data-testid="open-onboarding-btn"
+            >
+              {strings.helpGuideButton}
+            </Button>
+          </div>
+        </div>
+
+        {(strings.draftNotice || langEntry.tier === "experimental") && (
+          <div className="header-notice-bar">
+            {strings.draftNotice && (
+              <span className="draft-chip" role="note">
+                {strings.draftNotice}
+              </span>
+            )}
+            {langEntry.tier === "experimental" && (
+              <span className="draft-chip draft-chip-exp" role="note">
+                <span className="exp-badge">experimental</span>{" "}
+                {strings.experimentalVoiceNotice}
+              </span>
+            )}
+          </div>
+        )}
+      </header>
+
+      {activeView === "splash" && (
+        <main className="single-screen-wrap">
+          <SplashScreen onReady={() => setActiveView("home")} />
+        </main>
+      )}
+
+      {activeView === "settings" && (
+        <main className="single-screen-wrap">
+          <SettingsScreen
+            theme={theme}
+            fontScale={fontScale}
+            reducedMotion={reducedMotion}
+            voiceId={voiceId}
+            speechRate={speechRate}
+            onThemeChange={setTheme}
+            onFontScaleChange={setFontScale}
+            onReducedMotionChange={setReducedMotion}
+            onSpeechRateChange={handleSpeechRateChange}
+            onOpenCaregiver={() => setActiveView("caregiver")}
+            onOpenLanguageVoice={() => setActiveView("language_voice")}
+            onOpenPrivacyPreview={() => setActiveView("privacy_preview")}
+            onOpenPermissions={() => setActiveView("permissions")}
+            onBack={() => setActiveView("home")}
+          />
+        </main>
+      )}
+
+      {activeView === "language_voice" && (
+        <main className="single-screen-wrap">
+          <LanguageVoiceScreen
+            locale={locale}
+            voiceId={voiceId}
+            speechRate={speechRate}
+            onLocaleChange={handleLocaleChange}
+            onVoiceChange={handleVoiceChange}
+            onSpeechRateChange={handleSpeechRateChange}
+            onPreviewVoice={handlePreviewVoice}
+            onBack={() => setActiveView("home")}
+          />
+        </main>
+      )}
+
+      {activeView === "caregiver" && (
+        <main className="single-screen-wrap">
+          <CaregiverSetupScreen
+            locale={locale}
+            voiceId={voiceId}
+            speechRate={speechRate}
+            onLocaleChange={handleLocaleChange}
+            onVoiceChange={handleVoiceChange}
+            onSpeechRateChange={handleSpeechRateChange}
+            onPreviewVoice={handlePreviewVoice}
+            onBack={() => setActiveView("settings")}
+          />
+        </main>
+      )}
+
+      {activeView === "permissions" && (
+        <main className="single-screen-wrap">
+          <PermissionScreen
+            onAllow={() => {
+              setActiveView("home");
+              handleStart();
+            }}
+            onUseTextInstead={() => setActiveView("home")}
+            onBack={() => setActiveView("settings")}
+          />
+        </main>
+      )}
+
+      {activeView === "privacy_preview" && (
+        <main className="single-screen-wrap">
+          <PrivacyModeScreen
+            onResumeSafely={() => setActiveView("home")}
+            onLeaveSensitiveApp={() => setActiveView("home")}
+          />
+        </main>
+      )}
+
+      {activeView === "home" && (
+        <>
+          {showOnboarding && (
+            <OnboardingScreen
+              locale={locale}
+              onLocaleChange={handleLocaleChange}
+              onStartGuidance={handleStart}
+              onDismiss={() => setShowOnboarding(false)}
+            />
+          )}
+
+          {reconnecting.active && (
+            <div className="inline-status-wrap">
+              <ConnectivityScreen
+                attempt={reconnecting.attempt}
+                maxAttempts={reconnecting.maxAttempts}
+                onRetry={handleResume}
+                onUseLocalVoice={() => {
+                  clearReconnectTimer();
+                  setReconnecting({
+                    active: false,
+                    attempt: 0,
+                    maxAttempts: RECONNECT_DELAYS_MS.length,
+                  });
+                }}
+              />
+            </div>
+          )}
+
+          {completedSummary && (
+            <div className="inline-status-wrap">
+              <CompletionScreen
+                summary={completedSummary}
+                onAskSomethingElse={() => {
+                  setCompletedSummary(null);
+                  setCaptionStatus("idle");
+                }}
+                onFinish={() => {
+                  setCompletedSummary(null);
+                  handleStop();
+                }}
+              />
+            </div>
+          )}
+
+          {!showOnboarding && (
+            <div className="home-hero-wrap">
+              <HomeScreen
+                sessionActive={sessionActive}
+                startLabel={sessionActive ? strings.states[status] : strings.startGuidance}
+                statusLabel={
+                  isConnecting
+                    ? "Connecting..."
+                    : sessionActive
+                      ? strings.states[status]
+                      : "Ready when you are"
+                }
+                skyState={currentSkyState}
+                loading={isConnecting}
+                onStartAssistance={sessionActive ? handleResume : handleStart}
+                onPickExample={handlePickExample}
+              />
+            </div>
+          )}
+
+          <main className="workspace-grid">
+            <div className="clock-stage">
+              <MultiAppPhone
+                multiState={multiState}
+                clockState={clockState}
+                strings={strings}
+                onMultiAction={handleMultiAction}
+                onClockAction={handleClockAction}
+                onResumeFromPrivacy={resumeFromPrivacy}
+                highlightedElementId={v2Guidance?.targetElementId ?? null}
+              />
+            </div>
+
+            <GuidanceBar
+              strings={strings}
+              sessionActive={sessionActive}
+              status={status}
+              micStatus={micStatus}
+              captionText={captionText}
+              captionStatus={captionStatus}
+              goal={goal}
+              errorText={errorText}
+              reconnecting={reconnecting}
+              privacyActive={privacyActive}
+              demoteStartCta={!showOnboarding && activeView === "home"}
+              onStart={handleStart}
+              onPause={handlePause}
+              onStop={handleStop}
+              onResume={handleResume}
+              onRepeat={handleRepeat}
+              onResetDemo={handleResetDemo}
+              onSendText={handleSendText}
+            />
+          </main>
+
+          {errorText && !sessionActive && !reconnecting.active && (
+            <div className="inline-status-wrap">
+              <ErrorEmptyScreen
+                message={errorText}
+                onRecover={() => {
+                  setErrorText(null);
+                  handleStart();
+                }}
+              />
+            </div>
+          )}
+        </>
+      )}
+
+      <HighlightOverlay
+        highlight={highlight}
+        activeAppId={WEB_SIM_APP_ID}
+        currentScreenRev={clockState.screenRev}
+        currentGoalRev={goal?.goalRev ?? 0}
+        currentGuidanceRev={guidanceRev}
+        onResult={handleHighlightResult}
+        onClearLocal={() => setHighlight(null)}
+        onBoxChange={setHighlightBox}
+      />
+
+      <FloatingAssistant
+        sessionActive={sessionActive}
+        status={status}
+        strings={strings}
+        targetRect={highlightBox}
+        privacyActive={privacyActive}
+        onStart={handleStart}
+        onPause={handlePause}
+        onResume={handleResume}
+        onRepeat={handleRepeat}
+        onTogglePrivacy={() => {
+          if (privacyActive) {
+            resumeFromPrivacy();
+          } else {
+            enterPrivacyMode("user_manual_privacy");
+          }
+        }}
+        onStop={handleStop}
+      />
+    </div>
+  );
+};
+
+export default App;

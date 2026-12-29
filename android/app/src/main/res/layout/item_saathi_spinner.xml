@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/text1"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:gravity="start|center_vertical"
+    android:maxLines="2"
+    android:minHeight="@dimen/touch_min"
+    android:paddingStart="@dimen/space_4"
+    android:paddingTop="@dimen/space_2"
+    android:paddingEnd="44dp"
+    android:paddingBottom="@dimen/space_2"
+    android:textAlignment="viewStart"
+    android:textAppearance="@style/TextAppearance.Saathi.BodyLarge"
+    android:textColor="@color/token_ink_primary" />

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Typography Scale — all sp for clean dynamic scaling up to 200% -->
+    <dimen name="text_display">32sp</dimen>
+    <dimen name="text_headline">26sp</dimen>
+    <dimen name="text_title_lg">22sp</dimen>
+    <dimen name="text_title_md">18sp</dimen>
+    <dimen name="text_body_lg">17sp</dimen>
+    <dimen name="text_body_md">15sp</dimen>
+    <dimen name="text_label_lg">16sp</dimen>
+    <dimen name="text_label_md">13sp</dimen>
+
+    <style name="TextAppearance.Saathi.Display" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="android:textSize">@dimen/text_display</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_primary</item>
+        <item name="android:lineSpacingMultiplier">1.15</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.Headline" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:textSize">@dimen/text_headline</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_primary</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textSize">@dimen/text_title_lg</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_primary</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textSize">@dimen/text_title_md</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_primary</item>
+        <item name="android:lineSpacingMultiplier">1.25</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textSize">@dimen/text_body_lg</item>
+        <item name="android:textColor">@color/token_ink_secondary</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textSize">@dimen/text_body_md</item>
+        <item name="android:textColor">@color/token_ink_secondary</item>
+        <item name="android:lineSpacingMultiplier">1.35</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:textSize">@dimen/text_label_lg</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_primary</item>
+    </style>
+
+    <style name="TextAppearance.Saathi.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">@dimen/text_label_md</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/token_ink_secondary</item>
+    </style>
+</resources>

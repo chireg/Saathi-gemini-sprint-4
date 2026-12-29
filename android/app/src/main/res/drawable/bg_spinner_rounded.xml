@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <item android:state_enabled="false">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/token_disabled_bg" />
+                    <stroke
+                        android:width="@dimen/stroke_hairline"
+                        android:color="@color/token_outline" />
+                    <corners android:radius="@dimen/radius_input" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:end="14dp"
+                android:gravity="end|center_vertical">
+                <aapt:attr name="android:drawable">
+                    <vector
+                        android:width="24dp"
+                        android:height="24dp"
+                        android:viewportWidth="24"
+                        android:viewportHeight="24">
+                        <path
+                            android:fillColor="@android:color/transparent"
+                            android:pathData="M6,9L12,15L18,9"
+                            android:strokeColor="@color/token_disabled_ink"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                    </vector>
+                </aapt:attr>
+            </item>
+        </layer-list>
+    </item>
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/token_surface" />
+                    <stroke
+                        android:width="@dimen/stroke_focus"
+                        android:color="@color/token_focus_ring" />
+                    <corners android:radius="@dimen/radius_input" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:end="14dp"
+                android:gravity="end|center_vertical">
+                <aapt:attr name="android:drawable">
+                    <vector
+                        android:width="24dp"
+                        android:height="24dp"
+                        android:viewportWidth="24"
+                        android:viewportHeight="24">
+                        <path
+                            android:fillColor="@android:color/transparent"
+                            android:pathData="M6,9L12,15L18,9"
+                            android:strokeColor="@color/token_primary"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                    </vector>
+                </aapt:attr>
+            </item>
+        </layer-list>
+    </item>
+    <item android:state_pressed="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/token_surface_active" />
+                    <stroke
+                        android:width="@dimen/stroke_hairline"
+                        android:color="@color/token_primary" />
+                    <corners android:radius="@dimen/radius_input" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:end="14dp"
+                android:gravity="end|center_vertical">
+                <aapt:attr name="android:drawable">
+                    <vector
+                        android:width="24dp"
+                        android:height="24dp"
+                        android:viewportWidth="24"
+                        android:viewportHeight="24">
+                        <path
+                            android:fillColor="@android:color/transparent"
+                            android:pathData="M6,9L12,15L18,9"
+                            android:strokeColor="@color/token_primary"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                    </vector>
+                </aapt:attr>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/token_glass_pill_bg" />
+                    <stroke
+                        android:width="@dimen/stroke_hairline"
+                        android:color="@color/token_outline_strong" />
+                    <corners android:radius="@dimen/radius_input" />
+                </shape>
+            </item>
+            <item
+                android:width="20dp"
+                android:height="20dp"
+                android:end="14dp"
+                android:gravity="end|center_vertical">
+                <aapt:attr name="android:drawable">
+                    <vector
+                        android:width="24dp"
+                        android:height="24dp"
+                        android:viewportWidth="24"
+                        android:viewportHeight="24">
+                        <path
+                            android:fillColor="@android:color/transparent"
+                            android:pathData="M6,9L12,15L18,9"
+                            android:strokeColor="@color/token_ink_secondary"
+                            android:strokeLineCap="round"
+                            android:strokeLineJoin="round"
+                            android:strokeWidth="2" />
+                    </vector>
+                </aapt:attr>
+            </item>
+        </layer-list>
+    </item>
+</selector>

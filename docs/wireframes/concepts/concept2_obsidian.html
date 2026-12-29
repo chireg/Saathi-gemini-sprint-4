@@ -1,0 +1,3622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Saathi — Concept 2: Obsidian Mist</title>
+  <style>
+    :root {
+      --bg-obsidian: #0d1211;
+      --bg-obsidian-deep: #070a09;
+      --accent-seafoam: #66c7bf;
+      --accent-seafoam-strong: #7ad7cf;
+      --accent-seafoam-soft: rgba(102, 199, 191, 0.18);
+      --accent-seafoam-ink: #091816;
+      --accent-amber: #f5b041;
+      --accent-amber-soft: rgba(245, 176, 65, 0.18);
+      --accent-amber-ink: #1a1204;
+      --text-primary: #f2f5f4;
+      --text-secondary: #a9b8b4;
+      --text-muted: #849691;
+      --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035));
+      --glass-bg-elevated: linear-gradient(155deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.055));
+      --glass-bg-subtle: linear-gradient(155deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.022));
+      --glass-border-hi: rgba(255, 255, 255, 0.22);
+      --glass-border-lo: rgba(255, 255, 255, 0.05);
+      --glass-rim: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+      --glass-shadow: 0 18px 40px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.30);
+      --glass-blur: blur(26px) saturate(190%);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Noto Sans", sans-serif;
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --font-scale: 1;
+      --danger-soft: rgba(224, 108, 96, 0.2);
+      --danger-border: rgba(242, 138, 127, 0.42);
+      --danger-text: #ffcbc5;
+      --frame-w: 390px;
+      --frame-h: 844px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      font-family: var(--font-sans);
+      background: var(--bg-obsidian-deep);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    /* Standalone desktop stage */
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px 32px;
+      background:
+        radial-gradient(640px 420px at 18% 14%, rgba(45, 212, 191, 0.12), transparent 68%),
+        radial-gradient(560px 460px at 84% 80%, rgba(245, 158, 11, 0.08), transparent 70%),
+        radial-gradient(700px 520px at 50% 50%, rgba(15, 118, 110, 0.10), transparent 72%),
+        #070a09;
+      overflow-x: hidden;
+    }
+
+    body.is-embedded {
+      padding: 0;
+      min-height: 100vh;
+      height: 100vh;
+      background: var(--bg-obsidian);
+      overflow: hidden;
+    }
+
+    body.is-embedded .demo-chrome {
+      display: none !important;
+    }
+
+    body.is-embedded .device-shell {
+      width: 100vw;
+      height: 100vh;
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 0;
+      padding: 0;
+      box-shadow: none;
+      border: none;
+      background: transparent;
+    }
+
+    body.is-embedded .phone-viewport {
+      border-radius: 0;
+      border: none;
+    }
+
+    /* Standalone preview toolbar */
+    .demo-chrome {
+      width: min(820px, 100%);
+      margin-bottom: 18px;
+      padding: 12px 14px;
+      border-radius: 20px;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--glass-border-hi);
+      border-left: 1px solid var(--glass-border-hi);
+      border-bottom: 1px solid var(--glass-border-lo);
+      border-right: 1px solid var(--glass-border-lo);
+      box-shadow: var(--glass-rim), 0 12px 32px rgba(0, 0, 0, 0.36);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .demo-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .demo-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .demo-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(102, 199, 191, 0.32), rgba(15, 118, 110, 0.24));
+      border: 1px solid rgba(102, 199, 191, 0.45);
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam);
+    }
+
+    .demo-title {
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .demo-subtitle {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
+    .demo-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .demo-group-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-right: 2px;
+    }
+
+    .demo-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 550;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 0.2s var(--spring), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .demo-btn:hover {
+      background: rgba(255, 255, 255, 0.10);
+      color: var(--text-primary);
+    }
+
+    .demo-btn:active {
+      transform: scale(0.95);
+    }
+
+    .demo-btn.is-active {
+      background: var(--accent-seafoam);
+      border-color: rgba(255, 255, 255, 0.35);
+      color: var(--accent-seafoam-ink);
+      font-weight: 650;
+    }
+
+    .demo-btn.is-amber.is-active {
+      background: var(--accent-amber);
+      color: var(--accent-amber-ink);
+    }
+
+    /* Device frame */
+    .device-shell {
+      position: relative;
+      width: calc(var(--frame-w) + 16px);
+      height: calc(var(--frame-h) + 16px);
+      padding: 8px;
+      border-radius: 52px;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04) 40%, rgba(102, 199, 191, 0.10));
+      box-shadow:
+        0 34px 90px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(255, 255, 255, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+    .phone-viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 44px;
+      background: var(--bg-obsidian);
+      overflow: hidden;
+      isolation: isolate;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    /* Ambient caustic light pools drifting behind smoked glass */
+    .ambient-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .caustic-pool {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(52px);
+      will-change: transform, opacity;
+      transform: translate3d(0, 0, 0);
+    }
+
+    .caustic-teal {
+      width: 280px;
+      height: 280px;
+      top: -64px;
+      left: -56px;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.22) 0%, rgba(45, 212, 191, 0.09) 46%, transparent 74%);
+      animation: driftTeal 16s ease-in-out infinite alternate;
+    }
+
+    .caustic-emerald {
+      width: 320px;
+      height: 320px;
+      top: 230px;
+      right: -110px;
+      background: radial-gradient(circle, rgba(15, 118, 110, 0.28) 0%, rgba(15, 118, 110, 0.12) 48%, transparent 76%);
+      animation: driftEmerald 20s ease-in-out infinite alternate;
+    }
+
+    .caustic-amber {
+      width: 240px;
+      height: 240px;
+      bottom: 60px;
+      left: -70px;
+      background: radial-gradient(circle, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.06) 50%, transparent 76%);
+      animation: driftAmber 18s ease-in-out infinite alternate;
+    }
+
+    .caustic-rim {
+      width: 220px;
+      height: 180px;
+      bottom: -54px;
+      right: 12px;
+      background: radial-gradient(circle, rgba(102, 199, 191, 0.14) 0%, transparent 72%);
+      animation: driftTeal 22s ease-in-out infinite alternate-reverse;
+    }
+
+    /* Subtle tactile noise grain via radial dots (zero external assets) */
+    .ambient-layer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 20px 20px;
+      opacity: 0.22;
+      mask-image: radial-gradient(circle at 50% 35%, black, transparent 85%);
+      -webkit-mask-image: radial-gradient(circle at 50% 35%, black, transparent 85%);
+    }
+
+    @keyframes driftTeal {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(42px, 34px, 0) scale(1.12); }
+    }
+
+    @keyframes driftEmerald {
+      0% { transform: translate3d(0, 0, 0) scale(1.04); }
+      100% { transform: translate3d(-44px, -28px, 0) scale(0.94); }
+    }
+
+    @keyframes driftAmber {
+      0% { transform: translate3d(0, 0, 0) scale(0.96); }
+      100% { transform: translate3d(52px, -30px, 0) scale(1.1); }
+    }
+
+    /* Safe top status bar */
+    .status-bar {
+      position: relative;
+      z-index: 20;
+      height: 44px;
+      flex-shrink: 0;
+      padding: 12px 26px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--text-primary);
+      user-select: none;
+    }
+
+    .status-pill {
+      position: absolute;
+      left: 50%;
+      top: 10px;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(5, 8, 7, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.08);
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-primary);
+    }
+
+    /* Smoked Liquid Glass primitives */
+    .glass-card {
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--glass-border-hi);
+      border-left: 1px solid var(--glass-border-hi);
+      border-bottom: 1px solid var(--glass-border-lo);
+      border-right: 1px solid var(--glass-border-lo);
+      box-shadow: var(--glass-rim), var(--glass-shadow);
+    }
+
+    .glass-btn {
+      appearance: none;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background: var(--glass-bg-elevated);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--glass-border-hi);
+      border-left: 1px solid var(--glass-border-hi);
+      border-bottom: 1px solid var(--glass-border-lo);
+      border-right: 1px solid var(--glass-border-lo);
+      box-shadow: var(--glass-rim), 0 10px 24px rgba(0, 0, 0, 0.34);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      min-width: 48px;
+      transition: transform 0.24s var(--spring), background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+
+    .glass-btn:hover {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.08));
+    }
+
+    .glass-btn:active {
+      transform: scale(0.95);
+    }
+
+    .glass-btn:focus-visible,
+    .demo-btn:focus-visible,
+    .nav-item:focus-visible,
+    .cta-seafoam:focus-visible,
+    .switch-control:focus-visible,
+    .pace-slider:focus-visible {
+      outline: 2px solid var(--accent-seafoam);
+      outline-offset: 2px;
+    }
+
+    .cta-seafoam {
+      appearance: none;
+      font-family: var(--font-sans);
+      border: none;
+      border-radius: 18px;
+      min-height: 52px;
+      padding: 12px 22px;
+      font-size: calc(15.5px * var(--font-scale));
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--accent-seafoam-ink);
+      background: linear-gradient(145deg, #86e0d8 0%, #66c7bf 55%, #4eb1a9 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.58),
+        0 12px 28px rgba(45, 212, 191, 0.28),
+        0 4px 10px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      transition: transform 0.24s var(--spring), box-shadow 0.22s ease, filter 0.22s ease;
+    }
+
+    .cta-seafoam:hover {
+      filter: brightness(1.06);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.65),
+        0 14px 32px rgba(45, 212, 191, 0.36),
+        0 4px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    .cta-seafoam:active {
+      transform: scale(0.96);
+    }
+
+    /* Screens stage */
+    .stage {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate3d(0, 12px, 0) scale(0.985);
+      transition: opacity 0.34s var(--spring), transform 0.38s var(--spring);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .screen.is-active {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0) scale(1);
+      z-index: 2;
+    }
+
+    .screen-scroll {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 10px 20px 114px;
+      display: flex;
+      flex-direction: column;
+      scrollbar-width: none;
+    }
+
+    .screen-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Hide real content smoothly when skeleton is active */
+    .real-ui {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      transition: opacity 0.2s ease;
+    }
+
+    .skeleton-ui {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    body.is-skeleton .real-ui {
+      display: none;
+    }
+
+    body.is-skeleton .skeleton-ui {
+      display: flex;
+    }
+
+    /* Shimmer Skeleton primitives */
+    .sk {
+      position: relative;
+      overflow: hidden;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      border-right: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .sk::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(
+        105deg,
+        rgba(255, 255, 255, 0.0) 15%,
+        rgba(255, 255, 255, 0.06) 30%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.06) 70%,
+        rgba(255, 255, 255, 0.0) 85%
+      );
+      animation: skShimmer 1.55s ease-in-out infinite;
+    }
+
+    .sk-circle {
+      border-radius: 50%;
+    }
+
+    .sk-pill {
+      border-radius: 999px;
+    }
+
+    @keyframes skShimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    /* Shared header elements */
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 18px;
+      min-height: 48px;
+    }
+
+    .brand-lockup {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(102, 199, 191, 0.34), rgba(15, 118, 110, 0.2));
+      border: 1px solid rgba(102, 199, 191, 0.44);
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: calc(18px * var(--font-scale));
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .conn-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: calc(12px * var(--font-scale));
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .conn-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-seafoam);
+      box-shadow: 0 0 10px rgba(102, 199, 191, 0.72);
+      flex-shrink: 0;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      padding: 0;
+    }
+
+    /* ================= HOME SCREEN ================= */
+    .home-hero-copy {
+      text-align: center;
+      padding: 6px 6px 0;
+      margin-bottom: 18px;
+    }
+
+    .home-title {
+      margin: 0;
+      font-size: calc(27px * var(--font-scale));
+      line-height: 1.18;
+      font-weight: 700;
+      letter-spacing: -0.028em;
+      color: var(--text-primary);
+    }
+
+    .home-subtitle {
+      margin: 10px auto 0;
+      max-width: 290px;
+      font-size: calc(14px * var(--font-scale));
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .hero-orb-zone {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 0 22px;
+      margin: 4px 0 10px;
+    }
+
+    .orb-ring-outer,
+    .orb-ring-mid {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .orb-ring-outer {
+      width: 214px;
+      height: 214px;
+      border: 1px solid rgba(102, 199, 191, 0.16);
+      background: radial-gradient(circle, rgba(102, 199, 191, 0.08) 0%, transparent 72%);
+      animation: ringBreathe 5.4s ease-in-out infinite;
+    }
+
+    .orb-ring-mid {
+      width: 174px;
+      height: 174px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.13) 0%, rgba(15, 118, 110, 0.04) 65%, transparent 76%);
+      animation: ringBreathe 5.4s ease-in-out infinite 0.7s;
+    }
+
+    @keyframes ringBreathe {
+      0%, 100% { transform: scale(0.96); opacity: 0.65; }
+      50% { transform: scale(1.06); opacity: 1; }
+    }
+
+    .hero-orb-btn {
+      position: relative;
+      width: 138px;
+      height: 138px;
+      border-radius: 50%;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam-ink);
+      background:
+        radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.52) 0%, rgba(154, 232, 225, 0.24) 30%, rgba(102, 199, 191, 0.16) 62%, rgba(15, 118, 110, 0.34) 100%),
+        linear-gradient(155deg, rgba(102, 199, 191, 0.88), rgba(45, 165, 156, 0.72));
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      backdrop-filter: blur(20px) saturate(180%);
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.68),
+        inset 0 -8px 18px rgba(9, 24, 22, 0.32),
+        0 0 0 1px rgba(255, 255, 255, 0.35),
+        0 18px 46px rgba(45, 212, 191, 0.28),
+        0 8px 22px rgba(0, 0, 0, 0.45);
+      transition: transform 0.28s var(--spring), box-shadow 0.28s ease;
+    }
+
+    .hero-orb-btn::before {
+      content: "";
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.38);
+      background: radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.42), transparent 55%);
+      pointer-events: none;
+    }
+
+    .hero-orb-btn:hover {
+      transform: scale(1.045);
+      box-shadow:
+        inset 0 2px 4px rgba(255, 255, 255, 0.76),
+        inset 0 -8px 18px rgba(9, 24, 22, 0.28),
+        0 0 0 1px rgba(255, 255, 255, 0.46),
+        0 22px 58px rgba(45, 212, 191, 0.38),
+        0 8px 22px rgba(0, 0, 0, 0.45);
+    }
+
+    .hero-orb-btn:active {
+      transform: scale(0.95);
+    }
+
+    .orb-caption-wrap {
+      margin-top: 24px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .orb-cta-label {
+      font-size: calc(16px * var(--font-scale));
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .orb-cta-hint {
+      font-size: calc(12.5px * var(--font-scale));
+      color: var(--text-secondary);
+    }
+
+    .chips-section-title {
+      font-size: calc(11.5px * var(--font-scale));
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-muted);
+      margin: 6px 2px 10px;
+    }
+
+    .chips-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .chip-btn {
+      appearance: none;
+      font-family: var(--font-sans);
+      text-align: left;
+      min-height: 68px;
+      padding: 12px 13px;
+      border-radius: 20px;
+      color: var(--text-primary);
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--glass-border-hi);
+      border-left: 1px solid var(--glass-border-hi);
+      border-bottom: 1px solid var(--glass-border-lo);
+      border-right: 1px solid var(--glass-border-lo);
+      box-shadow: var(--glass-rim), 0 12px 26px rgba(0, 0, 0, 0.30);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      transition: transform 0.24s var(--spring), background 0.22s ease, border-color 0.22s ease;
+    }
+
+    .chip-btn:hover {
+      background: var(--glass-bg-elevated);
+      border-top-color: rgba(102, 199, 191, 0.44);
+    }
+
+    .chip-btn:active {
+      transform: scale(0.96);
+    }
+
+    .chip-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: rgba(102, 199, 191, 0.14);
+      border: 1px solid rgba(102, 199, 191, 0.28);
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam);
+      flex-shrink: 0;
+    }
+
+    .chip-text {
+      font-size: calc(13.5px * var(--font-scale));
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--text-primary);
+    }
+
+    /* ================= SKYLIVE SCREEN ================= */
+    .live-state-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: calc(12.5px * var(--font-scale));
+      font-weight: 600;
+      color: var(--text-primary);
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: var(--glass-rim);
+    }
+
+    .live-state-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-seafoam);
+      box-shadow: 0 0 10px var(--accent-seafoam);
+      flex-shrink: 0;
+    }
+
+    .skylive-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 0 14px;
+      position: relative;
+    }
+
+    .halo-wrap {
+      position: relative;
+      width: 210px;
+      height: 210px;
+      display: grid;
+      place-items: center;
+    }
+
+    .halo-aura {
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(102, 199, 191, 0.24) 0%, rgba(15, 118, 110, 0.08) 54%, transparent 74%);
+      filter: blur(12px);
+      transition: background 0.45s ease, opacity 0.4s ease;
+    }
+
+    .halo-ring {
+      position: absolute;
+      inset: 14px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(102, 199, 191, 0.34);
+      transition: border-color 0.35s ease, transform 0.35s ease;
+    }
+
+    .halo-ring-2 {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .halo-core {
+      position: relative;
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.28) 0%, rgba(102, 199, 191, 0.22) 38%, rgba(13, 18, 17, 0.72) 100%);
+      -webkit-backdrop-filter: blur(22px) saturate(190%);
+      backdrop-filter: blur(22px) saturate(190%);
+      border-top: 1px solid rgba(255, 255, 255, 0.34);
+      border-left: 1px solid rgba(255, 255, 255, 0.28);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        0 16px 40px rgba(0, 0, 0, 0.48),
+        0 0 38px rgba(45, 212, 191, 0.16);
+      color: var(--accent-seafoam);
+      transition: all 0.4s var(--spring);
+    }
+
+    /* Orbital arc for understanding / reconnecting */
+    .halo-arc {
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      border: 2.5px solid transparent;
+      border-top-color: var(--accent-seafoam);
+      border-right-color: rgba(102, 199, 191, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    /* State-specific SkyLive halo expressions */
+    .skylive-root[data-state="idle"] .halo-core {
+      animation: coreIdle 4.8s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="listening"] .halo-ring {
+      border-color: rgba(102, 199, 191, 0.65);
+      animation: ringPulse 1.6s ease-out infinite;
+    }
+    .skylive-root[data-state="listening"] .halo-ring-2 {
+      border-color: rgba(102, 199, 191, 0.34);
+      animation: ringPulse 1.6s ease-out infinite 0.55s;
+    }
+    .skylive-root[data-state="listening"] .halo-core {
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.52),
+        0 16px 42px rgba(0, 0, 0, 0.48),
+        0 0 54px rgba(45, 212, 191, 0.36);
+      animation: coreListen 1.8s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="understanding"] .halo-arc {
+      opacity: 1;
+      animation: arcSpin 1.4s linear infinite;
+    }
+    .skylive-root[data-state="understanding"] .halo-core {
+      background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.30), rgba(45, 212, 191, 0.24) 48%, rgba(13, 18, 17, 0.78) 100%);
+    }
+
+    .skylive-root[data-state="speaking"] .halo-ring {
+      border-color: rgba(122, 215, 207, 0.72);
+      animation: ringSpeak 1.15s ease-in-out infinite;
+    }
+    .skylive-root[data-state="speaking"] .halo-core {
+      transform: scale(1.03);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.56),
+        0 0 60px rgba(102, 199, 191, 0.42),
+        0 18px 42px rgba(0, 0, 0, 0.48);
+      animation: coreSpeak 1.15s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="waiting"] .live-state-dot {
+      background: var(--accent-amber);
+      box-shadow: 0 0 10px var(--accent-amber);
+    }
+    .skylive-root[data-state="waiting"] .halo-aura {
+      background: radial-gradient(circle, rgba(245, 176, 65, 0.24) 0%, rgba(245, 158, 11, 0.08) 54%, transparent 74%);
+    }
+    .skylive-root[data-state="waiting"] .halo-ring {
+      border-color: rgba(245, 176, 65, 0.48);
+      animation: ringBreathe 3.2s ease-in-out infinite;
+    }
+    .skylive-root[data-state="waiting"] .halo-core {
+      color: var(--accent-amber);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 0 42px rgba(245, 176, 65, 0.24), 0 16px 40px rgba(0, 0, 0, 0.48);
+    }
+
+    .skylive-root[data-state="reconnecting"] .live-state-dot {
+      background: var(--accent-amber);
+      box-shadow: 0 0 10px var(--accent-amber);
+    }
+    .skylive-root[data-state="reconnecting"] .halo-aura {
+      background: radial-gradient(circle, rgba(245, 176, 65, 0.20) 0%, transparent 72%);
+    }
+    .skylive-root[data-state="reconnecting"] .halo-arc {
+      opacity: 1;
+      border-top-color: var(--accent-amber);
+      border-right-color: rgba(245, 176, 65, 0.32);
+      animation: arcSpin 1.9s linear infinite;
+    }
+    .skylive-root[data-state="reconnecting"] .halo-core {
+      color: var(--accent-amber);
+    }
+
+    .skylive-root[data-state="privacy"] .live-state-dot {
+      background: var(--accent-amber);
+      box-shadow: 0 0 8px rgba(245, 176, 65, 0.55);
+    }
+    .skylive-root[data-state="privacy"] .halo-aura {
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, transparent 72%);
+    }
+    .skylive-root[data-state="privacy"] .halo-ring {
+      border-color: rgba(255, 255, 255, 0.22);
+      border-style: dashed;
+    }
+    .skylive-root[data-state="privacy"] .halo-core {
+      color: var(--text-primary);
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(13, 18, 17, 0.85));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+
+    .skylive-root[data-state="completed"] .halo-aura {
+      background: radial-gradient(circle, rgba(102, 199, 191, 0.32) 0%, rgba(15, 118, 110, 0.10) 56%, transparent 76%);
+    }
+    .skylive-root[data-state="completed"] .halo-ring {
+      border-color: rgba(102, 199, 191, 0.72);
+    }
+    .skylive-root[data-state="completed"] .halo-core {
+      color: var(--accent-seafoam-ink);
+      background: linear-gradient(145deg, #86e0d8, #5abdb5);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 0 46px rgba(102, 199, 191, 0.36);
+    }
+
+    @keyframes coreIdle {
+      0%, 100% { transform: scale(0.985); }
+      50% { transform: scale(1.025); }
+    }
+    @keyframes coreListen {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.055); }
+    }
+    @keyframes coreSpeak {
+      0%, 100% { transform: scale(0.98); }
+      50% { transform: scale(1.06); }
+    }
+    @keyframes ringPulse {
+      0% { transform: scale(0.84); opacity: 0.9; }
+      100% { transform: scale(1.18); opacity: 0; }
+    }
+    @keyframes ringSpeak {
+      0%, 100% { transform: scale(0.96); opacity: 0.55; }
+      50% { transform: scale(1.1); opacity: 0.98; }
+    }
+    @keyframes arcSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .live-state-heading {
+      margin: 14px 0 2px;
+      font-size: calc(20px * var(--font-scale));
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      text-align: center;
+      color: var(--text-primary);
+    }
+
+    /* Waveform equalizer */
+    .waveform {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      margin: 10px 0 14px;
+    }
+
+    .wave-bar {
+      width: 4px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--accent-seafoam);
+      opacity: 0.45;
+      transition: height 0.25s ease, background 0.3s ease, opacity 0.3s ease;
+    }
+
+    .skylive-root[data-state="listening"] .wave-bar,
+    .skylive-root[data-state="speaking"] .wave-bar {
+      opacity: 0.95;
+      animation: waveBounce 0.9s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="speaking"] .wave-bar {
+      animation-duration: 0.72s;
+    }
+
+    .skylive-root[data-state="understanding"] .wave-bar {
+      opacity: 0.7;
+      animation: wavePulse 1.3s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="waiting"] .wave-bar,
+    .skylive-root[data-state="reconnecting"] .wave-bar {
+      background: var(--accent-amber);
+      opacity: 0.55;
+      animation: wavePulse 1.8s ease-in-out infinite;
+    }
+
+    .skylive-root[data-state="privacy"] .wave-bar {
+      background: var(--text-muted);
+      opacity: 0.35;
+      height: 4px;
+    }
+
+    .skylive-root[data-state="completed"] .wave-bar {
+      height: 8px;
+      opacity: 0.8;
+    }
+
+    .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.22s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.34s; }
+    .wave-bar:nth-child(5) { animation-delay: 0.16s; }
+    .wave-bar:nth-child(6) { animation-delay: 0.28s; }
+    .wave-bar:nth-child(7) { animation-delay: 0.08s; }
+    .wave-bar:nth-child(8) { animation-delay: 0.2s; }
+    .wave-bar:nth-child(9) { animation-delay: 0.32s; }
+
+    @keyframes waveBounce {
+      0%, 100% { height: 7px; }
+      50% { height: 26px; }
+    }
+
+    @keyframes wavePulse {
+      0%, 100% { height: 6px; }
+      50% { height: 14px; }
+    }
+
+    /* Rolling caption smoked glass sheet */
+    .caption-sheet {
+      border-radius: 24px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .caption-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: calc(11.5px * var(--font-scale));
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--accent-seafoam);
+    }
+
+    .skylive-root[data-state="waiting"] .caption-meta,
+    .skylive-root[data-state="reconnecting"] .caption-meta {
+      color: var(--accent-amber);
+    }
+
+    .caption-body {
+      margin: 0;
+      font-size: calc(16px * var(--font-scale));
+      line-height: 1.48;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .caption-secondary {
+      margin: 0;
+      font-size: calc(13px * var(--font-scale));
+      line-height: 1.42;
+      color: var(--text-secondary);
+    }
+
+    .live-controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: auto;
+    }
+
+    .live-ctrl-btn {
+      min-height: 60px;
+      border-radius: 20px;
+      flex-direction: column;
+      gap: 5px;
+      padding: 10px 6px;
+      font-size: calc(12.5px * var(--font-scale));
+      font-weight: 600;
+    }
+
+    .live-ctrl-btn.is-stop {
+      background: linear-gradient(155deg, rgba(224, 108, 96, 0.22), rgba(140, 48, 42, 0.14));
+      border-top-color: rgba(242, 138, 127, 0.36);
+      border-left-color: rgba(242, 138, 127, 0.28);
+      color: var(--danger-text);
+    }
+
+    .live-ctrl-btn.is-paused {
+      background: linear-gradient(155deg, rgba(245, 176, 65, 0.24), rgba(245, 158, 11, 0.1));
+      border-top-color: rgba(245, 176, 65, 0.44);
+      color: #ffe3ae;
+    }
+
+    /* ================= OVERLAY SCREEN ================= */
+    .overlay-app-mock {
+      position: relative;
+      border-radius: 28px;
+      padding: 16px 14px 18px;
+      background: linear-gradient(180deg, #121716 0%, #0e1312 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 38px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .mock-topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 4px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      margin-bottom: 4px;
+    }
+
+    .mock-topbar-title {
+      font-size: calc(18px * var(--font-scale));
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .mock-section-label {
+      font-size: calc(11.5px * var(--font-scale));
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 4px 8px 0;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .mock-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 60px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .mock-row-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .mock-row-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.07);
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .mock-row-title {
+      font-size: calc(14.5px * var(--font-scale));
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .mock-row-sub {
+      font-size: calc(12px * var(--font-scale));
+      color: var(--text-muted);
+      margin-top: 1px;
+    }
+
+    /* Highlighted Bluetooth row with molten amber ring */
+    .mock-row.is-highlighted {
+      background: rgba(245, 176, 65, 0.08);
+      border: 2px solid var(--accent-amber);
+      box-shadow:
+        0 0 0 4px rgba(245, 176, 65, 0.16),
+        0 0 28px rgba(245, 176, 65, 0.24);
+      animation: amberRingPulse 2.1s ease-in-out infinite;
+    }
+
+    .mock-row.is-highlighted.is-done {
+      background: rgba(102, 199, 191, 0.10);
+      border-color: var(--accent-seafoam);
+      box-shadow: 0 0 0 4px rgba(102, 199, 191, 0.16), 0 0 26px rgba(102, 199, 191, 0.2);
+      animation: none;
+    }
+
+    .mock-row.is-highlighted .mock-row-icon {
+      background: rgba(245, 176, 65, 0.2);
+      color: var(--accent-amber);
+    }
+
+    .mock-row.is-highlighted.is-done .mock-row-icon {
+      background: rgba(102, 199, 191, 0.2);
+      color: var(--accent-seafoam);
+    }
+
+    @keyframes amberRingPulse {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(245, 176, 65, 0.18), 0 0 22px rgba(245, 176, 65, 0.20); }
+      50% { box-shadow: 0 0 0 7px rgba(245, 176, 65, 0.10), 0 0 34px rgba(245, 176, 65, 0.34); }
+    }
+
+    .cue-badge-wrap {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: -2px;
+      padding-right: 4px;
+      position: relative;
+      z-index: 4;
+    }
+
+    .cue-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: calc(12px * var(--font-scale));
+      font-weight: 700;
+      color: var(--accent-amber-ink);
+      background: linear-gradient(145deg, #ffd07c, #f5b041);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 10px 22px rgba(245, 176, 65, 0.34);
+    }
+
+    .cue-badge.is-done {
+      color: var(--accent-seafoam-ink);
+      background: linear-gradient(145deg, #8ee4dc, #66c7bf);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 10px 22px rgba(102, 199, 191, 0.30);
+    }
+
+    .switch-control {
+      appearance: none;
+      position: relative;
+      width: 56px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.12);
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      transition: background 0.25s ease, border-color 0.25s ease;
+    }
+
+    .switch-control::before {
+      content: "";
+      position: absolute;
+      inset: -10px -4px;
+    }
+
+    .switch-control::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #f2f5f4;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      transition: transform 0.28s var(--spring), background 0.25s ease;
+    }
+
+    .switch-control[aria-checked="true"] {
+      background: var(--accent-seafoam);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .switch-control[aria-checked="true"]::after {
+      transform: translateX(24px);
+      background: var(--accent-seafoam-ink);
+    }
+
+    .overlay-hint-card {
+      margin-top: 14px;
+      padding: 13px 15px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .overlay-hint-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 13px;
+      background: rgba(245, 176, 65, 0.16);
+      border: 1px solid rgba(245, 176, 65, 0.36);
+      display: grid;
+      place-items: center;
+      color: var(--accent-amber);
+      flex-shrink: 0;
+    }
+
+    .overlay-hint-text {
+      font-size: calc(13px * var(--font-scale));
+      line-height: 1.4;
+      color: var(--text-secondary);
+    }
+
+    .overlay-hint-text strong {
+      color: var(--text-primary);
+    }
+
+    /* Floating edge-snapping Assistance Orb + Drawer */
+    .floating-assist-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+    }
+
+    body.is-skeleton .floating-assist-layer {
+      display: none;
+    }
+
+    .assist-orb-wrap {
+      position: absolute;
+      right: 12px;
+      top: 410px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: auto;
+      transition: left 0.36s var(--spring), right 0.36s var(--spring), top 0.12s ease;
+    }
+
+    .assist-orb-wrap.is-left {
+      right: auto;
+      left: 12px;
+      align-items: flex-start;
+    }
+
+    .assist-orb {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: none;
+      padding: 0;
+      cursor: grab;
+      touch-action: none;
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam);
+      background:
+        radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.32), rgba(102, 199, 191, 0.24) 42%, rgba(13, 18, 17, 0.86) 100%);
+      -webkit-backdrop-filter: blur(22px) saturate(190%);
+      backdrop-filter: blur(22px) saturate(190%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.5),
+        0 0 0 1.5px rgba(102, 199, 191, 0.52),
+        0 14px 32px rgba(0, 0, 0, 0.55),
+        0 0 22px rgba(45, 212, 191, 0.28);
+      transition: transform 0.24s var(--spring);
+    }
+
+    .assist-orb:active {
+      cursor: grabbing;
+      transform: scale(0.93);
+    }
+
+    .assist-drawer {
+      width: 176px;
+      padding: 8px;
+      border-radius: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      opacity: 0;
+      transform: translate3d(0, 8px, 0) scale(0.92);
+      pointer-events: none;
+      transform-origin: top right;
+      transition: opacity 0.24s ease, transform 0.3s var(--spring);
+    }
+
+    .assist-orb-wrap.is-left .assist-drawer {
+      transform-origin: top left;
+    }
+
+    .assist-orb-wrap.is-open .assist-drawer {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+      pointer-events: auto;
+    }
+
+    .drawer-item {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: calc(13.5px * var(--font-scale));
+      font-weight: 600;
+      min-height: 48px;
+      padding: 0 12px;
+      border-radius: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: background 0.18s ease, transform 0.2s var(--spring);
+    }
+
+    .drawer-item:hover {
+      background: rgba(255, 255, 255, 0.10);
+    }
+
+    .drawer-item:active {
+      transform: scale(0.97);
+    }
+
+    .drawer-item.is-stop {
+      color: var(--danger-text);
+    }
+
+    .drawer-item.is-privacy {
+      color: var(--accent-amber);
+    }
+
+    /* ================= PRIVACY SCREEN ================= */
+    .privacy-backdrop {
+      position: absolute;
+      inset: 0;
+      padding: 68px 22px 120px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      filter: blur(11px) saturate(70%);
+      opacity: 0.42;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .fake-upi-header {
+      height: 46px;
+      border-radius: 16px;
+      background: linear-gradient(90deg, rgba(102, 199, 191, 0.22), rgba(255, 255, 255, 0.08));
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      font-size: 15px;
+      font-weight: 700;
+      color: rgba(242, 245, 244, 0.8);
+    }
+
+    .fake-upi-card {
+      padding: 20px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .fake-bar {
+      height: 14px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .fake-keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .fake-key {
+      height: 54px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.10);
+    }
+
+    .privacy-foreground {
+      position: relative;
+      z-index: 4;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .privacy-shield-card {
+      border-radius: 30px;
+      padding: 26px 22px 22px;
+      text-align: center;
+      background: linear-gradient(155deg, rgba(18, 25, 24, 0.82), rgba(10, 15, 14, 0.72));
+      -webkit-backdrop-filter: blur(30px) saturate(190%);
+      backdrop-filter: blur(30px) saturate(190%);
+      border-top: 1px solid rgba(255, 255, 255, 0.28);
+      border-left: 1px solid rgba(255, 255, 255, 0.24);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+      box-shadow: var(--glass-rim), 0 28px 60px rgba(0, 0, 0, 0.58);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .shield-orb {
+      width: 80px;
+      height: 80px;
+      border-radius: 26px;
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam);
+      background: linear-gradient(145deg, rgba(102, 199, 191, 0.26), rgba(15, 118, 110, 0.14));
+      border: 1px solid rgba(102, 199, 191, 0.44);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 0 38px rgba(45, 212, 191, 0.22);
+    }
+
+    .privacy-title {
+      margin: 0;
+      font-size: calc(23px * var(--font-scale));
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+    }
+
+    .privacy-copy {
+      margin: 0;
+      font-size: calc(14.5px * var(--font-scale));
+      line-height: 1.48;
+      color: var(--text-secondary);
+      max-width: 280px;
+    }
+
+    .privacy-promises {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 4px 0 6px;
+      text-align: left;
+    }
+
+    .promise-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 11px 13px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: calc(13.5px * var(--font-scale));
+      font-weight: 550;
+      color: var(--text-primary);
+    }
+
+    .promise-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: rgba(245, 176, 65, 0.16);
+      color: var(--accent-amber);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .promise-icon.is-seafoam {
+      background: rgba(102, 199, 191, 0.16);
+      color: var(--accent-seafoam);
+    }
+
+    .privacy-actions {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin-top: 4px;
+    }
+
+    .privacy-actions .cta-seafoam,
+    .privacy-actions .glass-btn {
+      width: 100%;
+      border-radius: 18px;
+    }
+
+    /* ================= SETTINGS SCREEN ================= */
+    .settings-group {
+      margin-bottom: 18px;
+    }
+
+    .settings-label {
+      font-size: calc(11.5px * var(--font-scale));
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin: 0 4px 9px;
+    }
+
+    .lang-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+
+    .lang-btn {
+      appearance: none;
+      font-family: var(--font-sans);
+      min-height: 54px;
+      padding: 10px 14px;
+      border-radius: 18px;
+      background: var(--glass-bg);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--glass-border-hi);
+      border-left: 1px solid var(--glass-border-hi);
+      border-bottom: 1px solid var(--glass-border-lo);
+      border-right: 1px solid var(--glass-border-lo);
+      box-shadow: var(--glass-rim);
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: transform 0.22s var(--spring), background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .lang-btn:active {
+      transform: scale(0.96);
+    }
+
+    .lang-btn.is-selected {
+      background: linear-gradient(155deg, rgba(102, 199, 191, 0.24), rgba(15, 118, 110, 0.14));
+      border-top-color: rgba(102, 199, 191, 0.65);
+      border-left-color: rgba(102, 199, 191, 0.55);
+      border-bottom-color: rgba(102, 199, 191, 0.26);
+      border-right-color: rgba(102, 199, 191, 0.26);
+    }
+
+    .lang-name {
+      font-size: calc(14.5px * var(--font-scale));
+      font-weight: 600;
+    }
+
+    .lang-check {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--accent-seafoam-ink);
+      background: var(--accent-seafoam);
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity 0.2s ease, transform 0.24s var(--spring);
+      flex-shrink: 0;
+    }
+
+    .lang-btn.is-selected .lang-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .voice-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .voice-card {
+      border-radius: 20px;
+      padding: 10px 12px 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 64px;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, transform 0.22s var(--spring);
+    }
+
+    .voice-card.is-selected {
+      background: linear-gradient(155deg, rgba(102, 199, 191, 0.22), rgba(15, 118, 110, 0.12));
+      border-top-color: rgba(102, 199, 191, 0.62);
+      border-left-color: rgba(102, 199, 191, 0.52);
+    }
+
+    .voice-info {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .voice-radio {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.34);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      transition: border-color 0.2s ease;
+    }
+
+    .voice-card.is-selected .voice-radio {
+      border-color: var(--accent-seafoam);
+    }
+
+    .voice-radio::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent-seafoam);
+      transform: scale(0);
+      transition: transform 0.22s var(--spring);
+    }
+
+    .voice-card.is-selected .voice-radio::after {
+      transform: scale(1);
+    }
+
+    .voice-name {
+      font-size: calc(15px * var(--font-scale));
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .voice-desc {
+      font-size: calc(12px * var(--font-scale));
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
+    .preview-btn {
+      min-height: 48px;
+      padding: 0 13px;
+      border-radius: 14px;
+      font-size: calc(12.5px * var(--font-scale));
+      font-weight: 650;
+      flex-shrink: 0;
+      color: var(--accent-seafoam);
+      background: rgba(102, 199, 191, 0.12);
+      border: 1px solid rgba(102, 199, 191, 0.34);
+      box-shadow: none;
+    }
+
+    .preview-btn.is-playing {
+      background: var(--accent-seafoam);
+      color: var(--accent-seafoam-ink);
+    }
+
+    .mini-eq {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 14px;
+    }
+
+    .mini-eq span {
+      width: 2.5px;
+      height: 5px;
+      border-radius: 999px;
+      background: currentColor;
+    }
+
+    .preview-btn.is-playing .mini-eq span {
+      animation: miniEq 0.55s ease-in-out infinite;
+    }
+    .preview-btn.is-playing .mini-eq span:nth-child(2) { animation-delay: 0.14s; }
+    .preview-btn.is-playing .mini-eq span:nth-child(3) { animation-delay: 0.28s; }
+
+    @keyframes miniEq {
+      0%, 100% { height: 4px; }
+      50% { height: 13px; }
+    }
+
+    .pace-card {
+      border-radius: 20px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pace-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .pace-title {
+      font-size: calc(14.5px * var(--font-scale));
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .pace-value {
+      font-size: calc(13px * var(--font-scale));
+      font-weight: 650;
+      color: var(--accent-seafoam);
+    }
+
+    .pace-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 48px;
+      margin: -10px 0;
+      border-radius: 999px;
+      background: transparent;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .pace-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .pace-slider::-moz-range-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .pace-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 26px;
+      margin-top: -10px;
+      border-radius: 50%;
+      background: var(--accent-seafoam);
+      border: 2px solid #f2f5f4;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42), 0 0 0 4px rgba(102, 199, 191, 0.20);
+      cursor: pointer;
+    }
+
+    .pace-slider::-moz-range-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--accent-seafoam);
+      border: 2px solid #f2f5f4;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+      cursor: pointer;
+    }
+
+    .pace-marks {
+      display: flex;
+      justify-content: space-between;
+      font-size: calc(11.5px * var(--font-scale));
+      color: var(--text-muted);
+    }
+
+    .settings-row {
+      border-radius: 20px;
+      padding: 13px 15px;
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 9px;
+    }
+
+    .settings-row-btn {
+      width: 100%;
+      appearance: none;
+      font-family: var(--font-sans);
+      text-align: left;
+      cursor: pointer;
+      color: var(--text-primary);
+      transition: transform 0.22s var(--spring), background 0.2s ease;
+    }
+
+    .settings-row-btn:active {
+      transform: scale(0.98);
+    }
+
+    .caregiver-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: calc(10.5px * var(--font-scale));
+      font-weight: 650;
+      color: var(--accent-amber);
+      background: rgba(245, 176, 65, 0.14);
+      border: 1px solid rgba(245, 176, 65, 0.34);
+      margin-top: 4px;
+    }
+
+    /* Caregiver modal sheet inside phone */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: rgba(4, 7, 6, 0.68);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: flex-end;
+      padding: 16px 16px 32px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .modal-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      border-radius: 28px;
+      padding: 22px 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform: translateY(20px);
+      transition: transform 0.34s var(--spring);
+      background: linear-gradient(155deg, rgba(22, 30, 29, 0.94), rgba(11, 16, 15, 0.92));
+    }
+
+    .modal-backdrop.is-open .modal-sheet {
+      transform: translateY(0);
+    }
+
+    /* Floating bottom liquid-glass capsule nav */
+    .bottom-nav-wrap {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 24px;
+      z-index: 25;
+      pointer-events: none;
+    }
+
+    .bottom-nav {
+      pointer-events: auto;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      padding: 6px;
+      border-radius: 28px;
+      background: linear-gradient(155deg, rgba(20, 28, 27, 0.78), rgba(11, 16, 15, 0.66));
+      -webkit-backdrop-filter: blur(28px) saturate(200%);
+      backdrop-filter: blur(28px) saturate(200%);
+      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      border-left: 1px solid rgba(255, 255, 255, 0.16);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      border-right: 1px solid rgba(255, 255, 255, 0.05);
+      box-shadow: var(--glass-rim), 0 16px 38px rgba(0, 0, 0, 0.55);
+    }
+
+    .nav-item {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      min-height: 48px;
+      border-radius: 21px;
+      padding: 6px 2px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      transition: background 0.24s ease, color 0.2s ease, transform 0.2s var(--spring);
+    }
+
+    .nav-item:hover {
+      color: var(--text-primary);
+    }
+
+    .nav-item:active {
+      transform: scale(0.93);
+    }
+
+    .nav-item.is-active {
+      color: var(--accent-seafoam);
+      background: linear-gradient(155deg, rgba(102, 199, 191, 0.22), rgba(15, 118, 110, 0.12));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+
+    /* Home gesture bar clearance */
+    .gesture-bar {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      width: 128px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(242, 245, 244, 0.42);
+      z-index: 26;
+      pointer-events: none;
+    }
+
+    /* Subtle feedback toast */
+    .toast {
+      position: absolute;
+      left: 50%;
+      top: 56px;
+      transform: translate(-50%, -14px);
+      z-index: 50;
+      padding: 9px 15px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      background: rgba(16, 24, 23, 0.90);
+      -webkit-backdrop-filter: blur(22px);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(102, 199, 191, 0.36);
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.46);
+      opacity: 0;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.24s ease, transform 0.32s var(--spring);
+    }
+
+    .toast.is-show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Font scale quick pills inside Settings */
+    .seg-pills {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 2px;
+    }
+
+    .seg-pill {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      min-width: 48px;
+      min-height: 48px;
+      padding: 0 8px;
+      border-radius: 11px;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    /* High text-scale safety (200%) — collapse tight grids so labels never clip */
+    body[data-font-scale="200"] .chips-grid,
+    body[data-font-scale="200"] .lang-grid {
+      grid-template-columns: 1fr;
+    }
+
+    body[data-font-scale="200"] .live-controls {
+      grid-template-columns: 1fr;
+    }
+
+    body[data-font-scale="200"] .hero-orb-zone {
+      padding: 12px 0 16px;
+    }
+
+    body[data-font-scale="200"] .voice-card {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    body[data-font-scale="200"] .preview-btn {
+      width: 100%;
+    }
+
+    .seg-pill.is-active {
+      background: var(--accent-seafoam);
+      color: var(--accent-seafoam-ink);
+    }
+
+    /* Reduced Motion (both JS flag and system preference) */
+    body.is-reduced-motion *,
+    body.is-reduced-motion *::before,
+    body.is-reduced-motion *::after {
+      animation: none !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    body.is-reduced-motion .sk::after {
+      display: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+      }
+      .sk::after {
+        display: none;
+      }
+    }
+
+    /* Small viewport standalone fallback */
+    @media (max-width: 440px) {
+      body:not(.is-embedded) {
+        padding: 10px 0 24px;
+      }
+      body:not(.is-embedded) .demo-chrome {
+        border-radius: 0;
+        border-left: none;
+        border-right: none;
+        margin-bottom: 12px;
+      }
+      body:not(.is-embedded) .device-shell {
+        width: 100vw;
+        max-width: 390px;
+        border-radius: 36px;
+        padding: 6px;
+      }
+      body:not(.is-embedded) .phone-viewport {
+        border-radius: 30px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Standalone Demo Chrome (auto-hidden when embedded in iframe) -->
+  <header class="demo-chrome" aria-label="Wireframe preview controls">
+    <div class="demo-top">
+      <div class="demo-brand">
+        <div class="demo-badge" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" opacity="0.45"></circle>
+            <path d="M12 7v10M8.5 10.5L12 7l3.5 3.5"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="demo-title">Saathi — Concept 2: Obsidian Mist</div>
+          <div class="demo-subtitle">Dark Spatial Liquid Glass &middot; Interactive 390&times;844 Wireframe</div>
+        </div>
+      </div>
+      <div class="demo-row">
+        <button class="demo-btn is-amber" id="ctrl-skeleton" type="button">Skeleton</button>
+        <button class="demo-btn" id="ctrl-motion" type="button">Reduce Motion</button>
+      </div>
+    </div>
+    <div class="demo-row">
+      <span class="demo-group-label">Screen</span>
+      <button class="demo-btn is-active" data-ctrl-screen="home" type="button">Home</button>
+      <button class="demo-btn" data-ctrl-screen="skylive" type="button">SkyLive</button>
+      <button class="demo-btn" data-ctrl-screen="overlay" type="button">Overlay</button>
+      <button class="demo-btn" data-ctrl-screen="privacy" type="button">Privacy</button>
+      <button class="demo-btn" data-ctrl-screen="settings" type="button">Settings</button>
+      <span class="demo-group-label" style="margin-left:8px;">Text</span>
+      <button class="demo-btn is-active" data-ctrl-scale="100" type="button">100%</button>
+      <button class="demo-btn" data-ctrl-scale="150" type="button">150%</button>
+      <button class="demo-btn" data-ctrl-scale="200" type="button">200%</button>
+    </div>
+    <div class="demo-row">
+      <span class="demo-group-label">Live State</span>
+      <button class="demo-btn" data-ctrl-state="idle" type="button">Idle</button>
+      <button class="demo-btn is-active" data-ctrl-state="listening" type="button">Listening</button>
+      <button class="demo-btn" data-ctrl-state="understanding" type="button">Understanding</button>
+      <button class="demo-btn" data-ctrl-state="speaking" type="button">Speaking</button>
+      <button class="demo-btn" data-ctrl-state="waiting" type="button">Waiting</button>
+      <button class="demo-btn" data-ctrl-state="reconnecting" type="button">Reconnecting</button>
+      <button class="demo-btn" data-ctrl-state="privacy" type="button">Privacy</button>
+      <button class="demo-btn" data-ctrl-state="completed" type="button">Completed</button>
+    </div>
+  </header>
+
+  <!-- 390x844 Mobile Frame -->
+  <main class="device-shell" aria-label="Saathi mobile wireframe">
+    <div class="phone-viewport">
+      <!-- Drifting Caustic Light Pools -->
+      <div class="ambient-layer" aria-hidden="true">
+        <div class="caustic-pool caustic-teal"></div>
+        <div class="caustic-pool caustic-emerald"></div>
+        <div class="caustic-pool caustic-amber"></div>
+        <div class="caustic-pool caustic-rim"></div>
+      </div>
+
+      <!-- Status Bar -->
+      <div class="status-bar" aria-hidden="true">
+        <span>9:41</span>
+        <div class="status-pill"></div>
+        <div class="status-icons">
+          <svg width="15" height="12" viewBox="0 0 18 14" fill="currentColor">
+            <rect x="0" y="9" width="3" height="5" rx="1"></rect>
+            <rect x="5" y="6" width="3" height="8" rx="1"></rect>
+            <rect x="10" y="3" width="3" height="11" rx="1"></rect>
+            <rect x="15" y="0" width="3" height="14" rx="1"></rect>
+          </svg>
+          <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M1 4.5a10 10 0 0 1 14 0"></path>
+            <path d="M3.8 7.4a6 6 0 0 1 8.4 0"></path>
+            <circle cx="8" cy="10.2" r="1.2" fill="currentColor" stroke="none"></circle>
+          </svg>
+          <svg width="22" height="12" viewBox="0 0 24 12" fill="none">
+            <rect x="0.8" y="1" width="19" height="10" rx="2.8" stroke="currentColor" stroke-width="1.4"></rect>
+            <rect x="2.8" y="3" width="13" height="6" rx="1.4" fill="currentColor"></rect>
+            <path d="M21.8 4.2v3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Transient feedback toast -->
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+      <!-- Screens Stage -->
+      <div class="stage">
+
+        <!-- ==================== SCREEN 1: HOME ==================== -->
+        <section class="screen is-active" id="screen-home" aria-label="Home">
+          <div class="screen-scroll">
+            <div class="real-ui">
+              <div class="app-header">
+                <div class="brand-lockup">
+                  <div class="brand-row">
+                    <div class="brand-mark" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="8.5" opacity="0.45"></circle>
+                        <circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none"></circle>
+                      </svg>
+                    </div>
+                    <span class="brand-name">Saathi</span>
+                  </div>
+                  <div class="conn-status">
+                    <span class="conn-dot" aria-hidden="true"></span>
+                    <span>Ready</span>
+                  </div>
+                </div>
+                <div class="header-actions">
+                  <button class="glass-btn icon-btn" type="button" data-go="settings" aria-label="Language">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"></circle>
+                      <path d="M3 12h18"></path>
+                      <path d="M12 3a13 13 0 0 1 0 18"></path>
+                      <path d="M12 3a13 13 0 0 0 0 18"></path>
+                    </svg>
+                  </button>
+                  <button class="glass-btn icon-btn" type="button" data-go="settings" aria-label="Settings">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="3.2"></circle>
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="home-hero-copy">
+                <h1 class="home-title">How can I help you today?</h1>
+                <p class="home-subtitle">Tap the orb and ask in your own words. I will guide you step by step.</p>
+              </div>
+
+              <div class="hero-orb-zone">
+                <div class="orb-ring-outer" aria-hidden="true"></div>
+                <div class="orb-ring-mid" aria-hidden="true"></div>
+                <button class="hero-orb-btn" id="home-start-orb" type="button" aria-label="Start Assistance">
+                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                    <path d="M5 10.5a7 7 0 0 0 14 0"></path>
+                    <path d="M12 17.5V21"></path>
+                    <path d="M8.5 21h7"></path>
+                  </svg>
+                </button>
+                <div class="orb-caption-wrap">
+                  <span class="orb-cta-label">Start Assistance</span>
+                  <span class="orb-cta-hint">Calm voice guidance &middot; SkyLive</span>
+                </div>
+              </div>
+
+              <div class="chips-section-title">Everyday help</div>
+              <div class="chips-grid">
+                <button class="chip-btn" type="button" data-example="Turn on Bluetooth">
+                  <span class="chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m7 7 10 10-5 5V2l5 5L7 17"></path>
+                    </svg>
+                  </span>
+                  <span class="chip-text">Turn on Bluetooth</span>
+                </button>
+                <button class="chip-btn" type="button" data-example="Increase text size">
+                  <span class="chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4 19 9 6l5 13"></path>
+                      <path d="M6.2 14.5h5.6"></path>
+                      <path d="M15.5 19l2.5-6.5L20.5 19"></path>
+                      <path d="M16.4 16.8h3.2"></path>
+                    </svg>
+                  </span>
+                  <span class="chip-text">Increase text size</span>
+                </button>
+                <button class="chip-btn" type="button" data-example="Set a morning alarm">
+                  <span class="chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="13" r="8"></circle>
+                      <path d="M12 9v4l2.5 2"></path>
+                      <path d="M5 3 2 6"></path>
+                      <path d="M19 3l3 3"></path>
+                    </svg>
+                  </span>
+                  <span class="chip-text">Set a morning alarm</span>
+                </button>
+                <button class="chip-btn" type="button" data-example="Find a photo">
+                  <span class="chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                      <circle cx="9" cy="10" r="1.8"></circle>
+                      <path d="m21 16-5-5L5 20"></path>
+                    </svg>
+                  </span>
+                  <span class="chip-text">Find a photo</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Home Skeleton -->
+            <div class="skeleton-ui" aria-hidden="true">
+              <div class="app-header">
+                <div style="display:flex;flex-direction:column;gap:7px;">
+                  <div class="sk" style="width:94px;height:20px;"></div>
+                  <div class="sk sk-pill" style="width:58px;height:12px;"></div>
+                </div>
+                <div class="header-actions">
+                  <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+                  <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:10px 0 18px;">
+                <div class="sk sk-pill" style="width:82%;height:28px;"></div>
+                <div class="sk sk-pill" style="width:62%;height:28px;"></div>
+                <div class="sk sk-pill" style="width:74%;height:14px;margin-top:4px;"></div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 0 28px;">
+                <div class="sk sk-circle" style="width:152px;height:152px;"></div>
+                <div class="sk sk-pill" style="width:136px;height:16px;"></div>
+                <div class="sk sk-pill" style="width:170px;height:12px;"></div>
+              </div>
+              <div class="sk sk-pill" style="width:104px;height:12px;margin:6px 2px 12px;"></div>
+              <div class="chips-grid">
+                <div class="sk" style="height:76px;border-radius:20px;"></div>
+                <div class="sk" style="height:76px;border-radius:20px;"></div>
+                <div class="sk" style="height:76px;border-radius:20px;"></div>
+                <div class="sk" style="height:76px;border-radius:20px;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SCREEN 2: SKYLIVE ==================== -->
+        <section class="screen" id="screen-skylive" aria-label="SkyLive assistance">
+          <div class="screen-scroll">
+            <div class="real-ui skylive-root" id="skylive-root" data-state="listening">
+              <div class="app-header">
+                <button class="glass-btn icon-btn" type="button" data-go="home" aria-label="Back to Home">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m15 18-6-6 6-6"></path>
+                  </svg>
+                </button>
+                <div class="live-state-pill">
+                  <span class="live-state-dot" aria-hidden="true"></span>
+                  <span id="live-pill-label">Listening</span>
+                </div>
+                <button class="glass-btn icon-btn" type="button" data-go="privacy" aria-label="Privacy Mode">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="skylive-stage">
+                <div class="halo-wrap" id="halo-tap" role="button" tabindex="0" aria-label="SkyLive voice halo">
+                  <div class="halo-aura" aria-hidden="true"></div>
+                  <div class="halo-ring-2" aria-hidden="true"></div>
+                  <div class="halo-ring" aria-hidden="true"></div>
+                  <div class="halo-arc" aria-hidden="true"></div>
+                  <div class="halo-core" id="halo-icon-box" aria-hidden="true">
+                    <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                      <path d="M5 10.5a7 7 0 0 0 14 0"></path>
+                      <path d="M12 17.5V21"></path>
+                      <path d="M8.5 21h7"></path>
+                    </svg>
+                  </div>
+                </div>
+                <h2 class="live-state-heading" id="live-heading">Listening to you</h2>
+                <div class="waveform" aria-hidden="true">
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                  <span class="wave-bar"></span>
+                </div>
+              </div>
+
+              <div class="glass-card caption-sheet" aria-live="polite">
+                <div class="caption-meta">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                  <span id="caption-meta-label">Live caption</span>
+                </div>
+                <p class="caption-body" id="caption-body">"Turn on Bluetooth so I can connect my hearing aid."</p>
+                <p class="caption-secondary" id="caption-secondary">Speak whenever you are ready. I will wait for you.</p>
+              </div>
+
+              <div class="live-controls">
+                <button class="glass-btn live-ctrl-btn" id="live-pause-btn" type="button">
+                  <svg id="live-pause-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                    <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+                  </svg>
+                  <span id="live-pause-label">Pause</span>
+                </button>
+                <button class="glass-btn live-ctrl-btn" id="live-repeat-btn" type="button">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                  </svg>
+                  <span>Repeat</span>
+                </button>
+                <button class="glass-btn live-ctrl-btn is-stop" id="live-stop-btn" type="button">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="6" width="12" height="12" rx="2.5"></rect>
+                  </svg>
+                  <span>Stop</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- SkyLive Skeleton -->
+            <div class="skeleton-ui" aria-hidden="true">
+              <div class="app-header">
+                <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+                <div class="sk sk-pill" style="width:116px;height:36px;"></div>
+                <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 0 18px;">
+                <div class="sk sk-circle" style="width:168px;height:168px;"></div>
+                <div class="sk sk-pill" style="width:164px;height:22px;margin-top:8px;"></div>
+                <div class="sk sk-pill" style="width:128px;height:18px;"></div>
+              </div>
+              <div class="sk" style="height:126px;border-radius:24px;margin-bottom:20px;"></div>
+              <div class="live-controls">
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SCREEN 3: OVERLAY ==================== -->
+        <section class="screen" id="screen-overlay" aria-label="On-screen guidance overlay">
+          <div class="screen-scroll">
+            <div class="real-ui">
+              <div class="app-header" style="margin-bottom:12px;">
+                <div class="brand-lockup">
+                  <span class="brand-name" style="font-size:calc(16px * var(--font-scale));">Guided View</span>
+                  <div class="conn-status">
+                    <span class="conn-dot" style="background:var(--accent-amber);box-shadow:0 0 8px var(--accent-amber);"></span>
+                    <span id="overlay-step-status">Guiding in Settings</span>
+                  </div>
+                </div>
+                <button class="glass-btn icon-btn" type="button" data-go="skylive" aria-label="Open SkyLive">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                    <path d="M5 10.5a7 7 0 0 0 14 0"></path>
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Simulated dark phone Settings screen -->
+              <div class="overlay-app-mock">
+                <div class="mock-topbar">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6"></path>
+                  </svg>
+                  <span class="mock-topbar-title">Connected devices</span>
+                </div>
+
+                <div class="mock-section-label">Quick connections</div>
+
+                <!-- Directional cue badge above highlighted Bluetooth switch -->
+                <div class="cue-badge-wrap">
+                  <div class="cue-badge" id="bt-cue-badge">
+                    <span id="bt-cue-text">Step 1 &middot; Tap switch</span>
+                    <svg id="bt-cue-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 5v14"></path>
+                      <path d="m19 12-7 7-7-7"></path>
+                    </svg>
+                  </div>
+                </div>
+
+                <div class="mock-row is-highlighted" id="bt-row">
+                  <div class="mock-row-left">
+                    <div class="mock-row-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m7 7 10 10-5 5V2l5 5L7 17"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <div class="mock-row-title">Bluetooth</div>
+                      <div class="mock-row-sub" id="bt-row-sub">Off &middot; Ready to turn on</div>
+                    </div>
+                  </div>
+                  <button class="switch-control" id="bt-switch" type="button" role="switch" aria-checked="false" aria-label="Turn on Bluetooth"></button>
+                </div>
+
+                <div class="mock-row">
+                  <div class="mock-row-left">
+                    <div class="mock-row-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                        <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"></circle>
+                      </svg>
+                    </div>
+                    <div>
+                      <div class="mock-row-title">Wi-Fi</div>
+                      <div class="mock-row-sub">Connected &middot; Home</div>
+                    </div>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"></path>
+                  </svg>
+                </div>
+
+                <div class="mock-row">
+                  <div class="mock-row-left">
+                    <div class="mock-row-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <div class="mock-row-title">Display &amp; text size</div>
+                      <div class="mock-row-sub">Comfort reading enabled</div>
+                    </div>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"></path>
+                  </svg>
+                </div>
+
+                <div class="mock-row">
+                  <div class="mock-row-left">
+                    <div class="mock-row-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                      </svg>
+                    </div>
+                    <div>
+                      <div class="mock-row-title">Sound &amp; vibration</div>
+                      <div class="mock-row-sub">Ring and media volume</div>
+                    </div>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"></path>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="glass-card overlay-hint-card">
+                <div class="overlay-hint-icon" id="overlay-hint-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 18h.01"></path>
+                    <path d="M8 10a4 4 0 1 1 6.83 2.83C13.73 13.93 12 14.7 12 16"></path>
+                  </svg>
+                </div>
+                <div class="overlay-hint-text" id="overlay-hint-text">
+                  <strong>Tap the glowing Bluetooth switch.</strong> Or tap the floating orb on the side to pause or ask again.
+                </div>
+              </div>
+            </div>
+
+            <!-- Overlay Skeleton -->
+            <div class="skeleton-ui" aria-hidden="true">
+              <div class="app-header" style="margin-bottom:14px;">
+                <div style="display:flex;flex-direction:column;gap:7px;">
+                  <div class="sk sk-pill" style="width:118px;height:18px;"></div>
+                  <div class="sk sk-pill" style="width:136px;height:12px;"></div>
+                </div>
+                <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+              </div>
+              <div class="sk" style="height:376px;border-radius:28px;padding:16px;display:flex;flex-direction:column;gap:14px;">
+                <div class="sk sk-pill" style="width:154px;height:22px;margin-bottom:10px;"></div>
+                <div class="sk sk-pill" style="width:128px;height:26px;align-self:flex-end;"></div>
+                <div class="sk" style="height:64px;border-radius:18px;border-color:rgba(245,176,65,0.42);"></div>
+                <div class="sk" style="height:60px;border-radius:18px;"></div>
+                <div class="sk" style="height:60px;border-radius:18px;"></div>
+                <div class="sk" style="height:60px;border-radius:18px;"></div>
+              </div>
+              <div class="sk" style="height:70px;border-radius:20px;margin-top:14px;"></div>
+            </div>
+          </div>
+
+          <!-- Edge-snapping floating smoked-glass Assistance Orb -->
+          <div class="floating-assist-layer">
+            <div class="assist-orb-wrap" id="assist-orb-wrap">
+              <button class="assist-orb" id="assist-orb-btn" type="button" aria-expanded="false" aria-controls="assist-drawer" aria-label="Saathi floating assistance menu">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="8.5" opacity="0.45"></circle>
+                  <circle cx="12" cy="12" r="3.4" fill="currentColor" stroke="none"></circle>
+                </svg>
+              </button>
+              <div class="glass-card assist-drawer" id="assist-drawer" role="menu">
+                <button class="drawer-item" type="button" role="menuitem" data-drawer-action="pause">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                    <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+                  </svg>
+                  <span id="drawer-pause-text">Pause</span>
+                </button>
+                <button class="drawer-item" type="button" role="menuitem" data-drawer-action="repeat">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                  </svg>
+                  <span>Repeat</span>
+                </button>
+                <button class="drawer-item is-privacy" type="button" role="menuitem" data-drawer-action="privacy">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                  </svg>
+                  <span>Privacy</span>
+                </button>
+                <button class="drawer-item is-stop" type="button" role="menuitem" data-drawer-action="stop">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="6" width="12" height="12" rx="2.5"></rect>
+                  </svg>
+                  <span>Stop</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SCREEN 4: PRIVACY ==================== -->
+        <section class="screen" id="screen-privacy" aria-label="Privacy Mode Shield">
+          <!-- Blurred sensitive payment / UPI background -->
+          <div class="privacy-backdrop" aria-hidden="true">
+            <div class="fake-upi-header">Payment App</div>
+            <div class="fake-upi-card">
+              <div class="fake-bar" style="width:46%;"></div>
+              <div class="fake-bar" style="width:72%;height:26px;background:rgba(102,199,191,0.28);"></div>
+              <div class="fake-bar" style="width:58%;"></div>
+            </div>
+            <div class="fake-upi-card">
+              <div class="fake-bar" style="width:64%;"></div>
+              <div class="fake-keypad">
+                <div class="fake-key"></div><div class="fake-key"></div><div class="fake-key"></div>
+                <div class="fake-key"></div><div class="fake-key"></div><div class="fake-key"></div>
+                <div class="fake-key"></div><div class="fake-key"></div><div class="fake-key"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="screen-scroll">
+            <div class="real-ui privacy-foreground">
+              <div class="privacy-shield-card">
+                <div class="shield-orb" aria-hidden="true">
+                  <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                    <path d="m9 12 2 2 4-4"></path>
+                  </svg>
+                </div>
+                <h1 class="privacy-title">Privacy Mode is on</h1>
+                <p class="privacy-copy">Screen sharing and microphone are paused for your safety.</p>
+
+                <div class="privacy-promises">
+                  <div class="promise-row">
+                    <span class="promise-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94"></path>
+                        <path d="M1 1l22 22"></path>
+                      </svg>
+                    </span>
+                    <span>Screen view paused on this page</span>
+                  </div>
+                  <div class="promise-row">
+                    <span class="promise-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1 1l22 22"></path>
+                        <path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path>
+                        <path d="M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
+                      </svg>
+                    </span>
+                    <span>Microphone muted until you resume</span>
+                  </div>
+                  <div class="promise-row">
+                    <span class="promise-icon is-seafoam" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+                        <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                      </svg>
+                    </span>
+                    <span>You stay in complete control</span>
+                  </div>
+                </div>
+
+                <div class="privacy-actions">
+                  <button class="cta-seafoam" id="privacy-resume-btn" type="button">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m9 12 2 2 4-4"></path>
+                      <circle cx="12" cy="12" r="9"></circle>
+                    </svg>
+                    <span>Resume safely</span>
+                  </button>
+                  <button class="glass-btn" type="button" data-go="home">End session</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Privacy Skeleton -->
+            <div class="skeleton-ui privacy-foreground" aria-hidden="true">
+              <div class="privacy-shield-card" style="gap:16px;">
+                <div class="sk" style="width:80px;height:80px;border-radius:26px;"></div>
+                <div class="sk sk-pill" style="width:72%;height:26px;"></div>
+                <div class="sk sk-pill" style="width:88%;height:14px;"></div>
+                <div class="sk sk-pill" style="width:66%;height:14px;"></div>
+                <div style="width:100%;display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+                  <div class="sk" style="height:48px;border-radius:16px;"></div>
+                  <div class="sk" style="height:48px;border-radius:16px;"></div>
+                  <div class="sk" style="height:48px;border-radius:16px;"></div>
+                </div>
+                <div class="sk" style="width:100%;height:52px;border-radius:18px;margin-top:8px;"></div>
+                <div class="sk" style="width:100%;height:48px;border-radius:18px;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== SCREEN 5: SETTINGS ==================== -->
+        <section class="screen" id="screen-settings" aria-label="Language, Voice, and Caregiver Settings">
+          <div class="screen-scroll">
+            <div class="real-ui">
+              <div class="app-header">
+                <button class="glass-btn icon-btn" type="button" data-go="home" aria-label="Back to Home">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m15 18-6-6 6-6"></path>
+                  </svg>
+                </button>
+                <span class="brand-name" style="font-size:calc(18px * var(--font-scale));">Language &amp; Voice</span>
+                <div style="width:48px;flex-shrink:0;" aria-hidden="true"></div>
+              </div>
+
+              <div class="settings-group">
+                <div class="settings-label">Language</div>
+                <div class="lang-grid" role="radiogroup" aria-label="Choose language">
+                  <button class="lang-btn is-selected" type="button" data-lang="English" aria-checked="true" role="radio">
+                    <span class="lang-name">English</span>
+                    <span class="lang-check" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m5 12 5 5L20 7"></path>
+                      </svg>
+                    </span>
+                  </button>
+                  <button class="lang-btn" type="button" data-lang="हिन्दी" aria-checked="false" role="radio">
+                    <span class="lang-name">हिन्दी</span>
+                    <span class="lang-check" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m5 12 5 5L20 7"></path>
+                      </svg>
+                    </span>
+                  </button>
+                  <button class="lang-btn" type="button" data-lang="తెలుగు" aria-checked="false" role="radio">
+                    <span class="lang-name">తెలుగు</span>
+                    <span class="lang-check" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m5 12 5 5L20 7"></path>
+                      </svg>
+                    </span>
+                  </button>
+                  <button class="lang-btn" type="button" data-lang="اردو" aria-checked="false" role="radio">
+                    <span class="lang-name">اردو</span>
+                    <span class="lang-check" aria-hidden="true">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m5 12 5 5L20 7"></path>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <div class="settings-label">Voice preset</div>
+                <div class="voice-list" role="radiogroup" aria-label="Choose voice">
+                  <div class="glass-card voice-card is-selected" data-voice="Fola" role="radio" aria-checked="true" tabindex="0">
+                    <div class="voice-info">
+                      <span class="voice-radio" aria-hidden="true"></span>
+                      <div>
+                        <div class="voice-name">Fola</div>
+                        <div class="voice-desc">Warm &amp; reassuring &middot; Default</div>
+                      </div>
+                    </div>
+                    <button class="glass-btn preview-btn" type="button" data-preview="Fola" aria-label="Preview Fola voice">
+                      <span class="mini-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                      <span>Preview</span>
+                    </button>
+                  </div>
+
+                  <div class="glass-card voice-card" data-voice="Meera" role="radio" aria-checked="false" tabindex="0">
+                    <div class="voice-info">
+                      <span class="voice-radio" aria-hidden="true"></span>
+                      <div>
+                        <div class="voice-name">Meera</div>
+                        <div class="voice-desc">Soft &amp; unhurried</div>
+                      </div>
+                    </div>
+                    <button class="glass-btn preview-btn" type="button" data-preview="Meera" aria-label="Preview Meera voice">
+                      <span class="mini-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                      <span>Preview</span>
+                    </button>
+                  </div>
+
+                  <div class="glass-card voice-card" data-voice="Aarav" role="radio" aria-checked="false" tabindex="0">
+                    <div class="voice-info">
+                      <span class="voice-radio" aria-hidden="true"></span>
+                      <div>
+                        <div class="voice-name">Aarav</div>
+                        <div class="voice-desc">Clear &amp; steady</div>
+                      </div>
+                    </div>
+                    <button class="glass-btn preview-btn" type="button" data-preview="Aarav" aria-label="Preview Aarav voice">
+                      <span class="mini-eq" aria-hidden="true"><span></span><span></span><span></span></span>
+                      <span>Preview</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <div class="settings-label">Speaking pace</div>
+                <div class="glass-card pace-card">
+                  <div class="pace-top">
+                    <span class="pace-title">Reading speed</span>
+                    <span class="pace-value" id="pace-label">Natural</span>
+                  </div>
+                  <input class="pace-slider" id="pace-slider" type="range" min="1" max="5" step="1" value="3" aria-label="Speaking pace" />
+                  <div class="pace-marks" aria-hidden="true">
+                    <span>Gentle</span>
+                    <span>Natural</span>
+                    <span>Brisk</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <div class="settings-label">Comfort &amp; safety</div>
+                <div class="glass-card settings-row">
+                  <div>
+                    <div class="voice-name" style="font-size:calc(14.5px * var(--font-scale));">Reduce motion</div>
+                    <div class="voice-desc">Keep glass surfaces still</div>
+                  </div>
+                  <button class="switch-control" id="motion-switch" type="button" role="switch" aria-checked="false" aria-label="Reduce motion"></button>
+                </div>
+
+                <div class="glass-card settings-row" style="flex-wrap:wrap;">
+                  <div>
+                    <div class="voice-name" style="font-size:calc(14.5px * var(--font-scale));">Text size</div>
+                    <div class="voice-desc">Preview comfort scaling</div>
+                  </div>
+                  <div class="seg-pills" role="group" aria-label="Text size">
+                    <button class="seg-pill is-active" type="button" data-inline-scale="100">100%</button>
+                    <button class="seg-pill" type="button" data-inline-scale="150">150%</button>
+                    <button class="seg-pill" type="button" data-inline-scale="200">200%</button>
+                  </div>
+                </div>
+
+                <button class="glass-card settings-row settings-row-btn" id="caregiver-row-btn" type="button">
+                  <div>
+                    <div class="voice-name" style="font-size:calc(14.5px * var(--font-scale));">Advanced connection</div>
+                    <div class="voice-desc">Managed by your caregiver</div>
+                    <span class="caregiver-badge">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+                        <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                      </svg>
+                      Caregiver protected
+                    </span>
+                  </div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Settings Skeleton -->
+            <div class="skeleton-ui" aria-hidden="true">
+              <div class="app-header">
+                <div class="sk" style="width:48px;height:48px;border-radius:16px;"></div>
+                <div class="sk sk-pill" style="width:142px;height:20px;"></div>
+                <div style="width:48px;"></div>
+              </div>
+              <div class="sk sk-pill" style="width:74px;height:11px;margin:2px 4px 10px;"></div>
+              <div class="lang-grid" style="margin-bottom:20px;">
+                <div class="sk" style="height:54px;border-radius:18px;"></div>
+                <div class="sk" style="height:54px;border-radius:18px;"></div>
+                <div class="sk" style="height:54px;border-radius:18px;"></div>
+                <div class="sk" style="height:54px;border-radius:18px;"></div>
+              </div>
+              <div class="sk sk-pill" style="width:90px;height:11px;margin:2px 4px 10px;"></div>
+              <div class="voice-list" style="margin-bottom:20px;">
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+                <div class="sk" style="height:64px;border-radius:20px;"></div>
+              </div>
+              <div class="sk" style="height:98px;border-radius:20px;margin-bottom:14px;"></div>
+              <div class="sk" style="height:64px;border-radius:20px;margin-bottom:10px;"></div>
+              <div class="sk" style="height:76px;border-radius:20px;"></div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Caregiver Protected Sheet -->
+      <div class="modal-backdrop" id="caregiver-modal" role="dialog" aria-modal="true" aria-labelledby="cg-title">
+        <div class="glass-card modal-sheet">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="promise-icon" style="width:42px;height:42px;border-radius:14px;" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+              </svg>
+            </div>
+            <div>
+              <div id="cg-title" style="font-size:calc(17px * var(--font-scale));font-weight:700;color:var(--text-primary);">Caregiver access</div>
+              <div style="font-size:calc(12.5px * var(--font-scale));color:var(--text-secondary);">Safe &amp; already set up</div>
+            </div>
+          </div>
+          <p style="margin:4px 0 6px;font-size:calc(14px * var(--font-scale));line-height:1.48;color:var(--text-secondary);">
+            Connection preferences are tucked away so nothing changes by accident. Ask your caregiver whenever you would like them updated.
+          </p>
+          <button class="cta-seafoam" id="caregiver-close-btn" type="button" style="width:100%;">Got it</button>
+        </div>
+      </div>
+
+      <!-- Floating Bottom Smoked-Glass Capsule Navigation -->
+      <nav class="bottom-nav-wrap" aria-label="Wireframe screens">
+        <div class="bottom-nav">
+          <button class="nav-item is-active" type="button" data-go="home" aria-current="page">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"></path>
+            </svg>
+            <span>Home</span>
+          </button>
+          <button class="nav-item" type="button" data-go="skylive">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+              <path d="M5 10.5a7 7 0 0 0 14 0"></path>
+              <path d="M12 17.5V21"></path>
+            </svg>
+            <span>Live</span>
+          </button>
+          <button class="nav-item" type="button" data-go="overlay">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span>Guide</span>
+          </button>
+          <button class="nav-item" type="button" data-go="privacy">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+            </svg>
+            <span>Privacy</span>
+          </button>
+          <button class="nav-item" type="button" data-go="settings">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+            </svg>
+            <span>Voice</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Safe Gesture Bar -->
+      <div class="gesture-bar" aria-hidden="true"></div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Auto-detect iframe embedding and hide outer standalone demo chrome
+      try {
+        if (window.self !== window.top) {
+          document.body.classList.add('is-embedded');
+        }
+      } catch (err) {
+        document.body.classList.add('is-embedded');
+      }
+
+      const VALID_SCREENS = ['home', 'skylive', 'overlay', 'privacy', 'settings'];
+      const VALID_STATES = ['idle', 'listening', 'understanding', 'speaking', 'waiting', 'reconnecting', 'privacy', 'completed'];
+      const VALID_SCALES = [100, 150, 200];
+
+      const STATE_COPY = {
+        idle: {
+          pill: 'Ready',
+          heading: 'Ready when you are',
+          meta: 'Standing by',
+          body: 'Tap the halo or say what you need help with.',
+          secondary: 'I will guide you one clear step at a time.',
+          icon: '<circle cx="12" cy="12" r="8.5" opacity="0.45"></circle><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"></circle>'
+        },
+        listening: {
+          pill: 'Listening',
+          heading: 'Listening to you',
+          meta: 'Live caption',
+          body: '"Turn on Bluetooth so I can connect my hearing aid."',
+          secondary: 'Speak naturally. Take all the time you need.',
+          icon: '<rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 10.5a7 7 0 0 0 14 0"></path><path d="M12 17.5V21"></path><path d="M8.5 21h7"></path>'
+        },
+        understanding: {
+          pill: 'Checking screen',
+          heading: 'Looking closely',
+          meta: 'Understanding',
+          body: 'Finding the Bluetooth switch in your Settings screen.',
+          secondary: 'Just a moment while I line up the best step.',
+          icon: '<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>'
+        },
+        speaking: {
+          pill: 'Speaking',
+          heading: 'Saathi is speaking',
+          meta: 'Guidance',
+          body: '"Tap the glowing amber switch next to Bluetooth to turn it on."',
+          secondary: 'Tap Repeat anytime if you would like to hear that again.',
+          icon: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>'
+        },
+        waiting: {
+          pill: 'Waiting',
+          heading: 'Waiting for your tap',
+          meta: 'Your turn',
+          body: 'Go ahead and tap the Bluetooth switch whenever you are ready.',
+          secondary: 'I will notice automatically once it turns on.',
+          icon: '<circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5v5l3 2"></path>'
+        },
+        reconnecting: {
+          pill: 'Reconnecting',
+          heading: 'Reconnecting quietly',
+          meta: 'One moment',
+          body: 'The connection paused briefly. Trying again gently right now.',
+          secondary: 'Your screen is safe and nothing has been lost.',
+          icon: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path>'
+        },
+        privacy: {
+          pill: 'Privacy paused',
+          heading: 'Paused for your safety',
+          meta: 'Privacy Mode',
+          body: 'Screen sharing and microphone are paused until you resume.',
+          secondary: 'Tap Resume safely when you leave this private screen.',
+          icon: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path><path d="m9 12 2 2 4-4"></path>'
+        },
+        completed: {
+          pill: 'Done',
+          heading: 'All done',
+          meta: 'Completed',
+          body: 'Bluetooth is now turned on and ready for your device.',
+          secondary: 'Ask me anytime if you need help with something else.',
+          icon: '<path d="m5 12 5 5L20 7" stroke-width="2.6"></path>'
+        }
+      };
+
+      const PACE_LABELS = {
+        1: 'Very gentle',
+        2: 'Gentle',
+        3: 'Natural',
+        4: 'Steady',
+        5: 'Brisk'
+      };
+
+      let state = {
+        screen: 'home',
+        skeleton: false,
+        liveState: 'listening',
+        reducedMotion: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        fontScale: 100,
+        paused: false,
+        btOn: false,
+        voice: 'Fola',
+        language: 'English'
+      };
+
+      let toastTimer = null;
+      let previewTimer = null;
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('is-show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('is-show'), 2200);
+      }
+
+      function applyScreen(screen) {
+        if (!VALID_SCREENS.includes(screen)) return;
+        state.screen = screen;
+
+        document.querySelectorAll('.screen').forEach((sec) => {
+          sec.classList.toggle('is-active', sec.id === 'screen-' + screen);
+        });
+
+        document.querySelectorAll('.nav-item').forEach((btn) => {
+          const active = btn.getAttribute('data-go') === screen;
+          btn.classList.toggle('is-active', active);
+          if (active) btn.setAttribute('aria-current', 'page');
+          else btn.removeAttribute('aria-current');
+        });
+
+        document.querySelectorAll('[data-ctrl-screen]').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.getAttribute('data-ctrl-screen') === screen);
+        });
+
+        // Close overlay drawer when leaving overlay
+        if (screen !== 'overlay') {
+          setDrawerOpen(false);
+        }
+      }
+
+      function applySkeleton(flag) {
+        state.skeleton = Boolean(flag);
+        document.body.classList.toggle('is-skeleton', state.skeleton);
+        const btn = document.getElementById('ctrl-skeleton');
+        if (btn) btn.classList.toggle('is-active', state.skeleton);
+      }
+
+      function applyLiveState(liveState) {
+        if (!VALID_STATES.includes(liveState)) return;
+        state.liveState = liveState;
+        const root = document.getElementById('skylive-root');
+        if (root) root.setAttribute('data-state', liveState);
+
+        const copy = STATE_COPY[liveState];
+        document.getElementById('live-pill-label').textContent = copy.pill;
+        document.getElementById('live-heading').textContent = copy.heading;
+        document.getElementById('caption-meta-label').textContent = copy.meta;
+        document.getElementById('caption-body').textContent = copy.body;
+        document.getElementById('caption-secondary').textContent = copy.secondary;
+        document.getElementById('halo-icon-box').innerHTML =
+          '<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+          copy.icon +
+          '</svg>';
+
+        document.querySelectorAll('[data-ctrl-state]').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.getAttribute('data-ctrl-state') === liveState);
+        });
+
+        if (liveState !== 'waiting') {
+          state.paused = false;
+          syncPauseUi();
+        }
+      }
+
+      function applyReducedMotion(flag) {
+        state.reducedMotion = Boolean(flag);
+        document.body.classList.toggle('is-reduced-motion', state.reducedMotion);
+        const ctrlBtn = document.getElementById('ctrl-motion');
+        if (ctrlBtn) ctrlBtn.classList.toggle('is-active', state.reducedMotion);
+        const sw = document.getElementById('motion-switch');
+        if (sw) sw.setAttribute('aria-checked', String(state.reducedMotion));
+      }
+
+      function applyFontScale(scale) {
+        const numeric = Number(scale);
+        if (!VALID_SCALES.includes(numeric)) return;
+        state.fontScale = numeric;
+        document.documentElement.style.setProperty('--font-scale', String(numeric / 100));
+        document.body.setAttribute('data-font-scale', String(numeric));
+
+        document.querySelectorAll('[data-ctrl-scale]').forEach((btn) => {
+          btn.classList.toggle('is-active', Number(btn.getAttribute('data-ctrl-scale')) === numeric);
+        });
+        document.querySelectorAll('[data-inline-scale]').forEach((btn) => {
+          btn.classList.toggle('is-active', Number(btn.getAttribute('data-inline-scale')) === numeric);
+        });
+      }
+
+      function syncPauseUi() {
+        const pauseBtn = document.getElementById('live-pause-btn');
+        const pauseLabel = document.getElementById('live-pause-label');
+        const pauseIcon = document.getElementById('live-pause-icon');
+        const drawerText = document.getElementById('drawer-pause-text');
+        if (state.paused) {
+          pauseBtn.classList.add('is-paused');
+          pauseLabel.textContent = 'Resume';
+          pauseIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"></polygon>';
+          drawerText.textContent = 'Resume';
+        } else {
+          pauseBtn.classList.remove('is-paused');
+          pauseLabel.textContent = 'Pause';
+          pauseIcon.innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect>';
+          drawerText.textContent = 'Pause';
+        }
+      }
+
+      // Navigation bindings
+      document.querySelectorAll('[data-go]').forEach((el) => {
+        el.addEventListener('click', () => applyScreen(el.getAttribute('data-go')));
+      });
+
+      // Home orb + example chips
+      document.getElementById('home-start-orb').addEventListener('click', () => {
+        applyLiveState('listening');
+        applyScreen('skylive');
+      });
+
+      document.querySelectorAll('[data-example]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const phrase = btn.getAttribute('data-example');
+          if (phrase === 'Turn on Bluetooth') {
+            applyLiveState('speaking');
+            applyScreen('overlay');
+            showToast('Showing Bluetooth step');
+          } else {
+            applyLiveState('listening');
+            document.getElementById('caption-body').textContent = '"' + phrase + '"';
+            document.getElementById('caption-secondary').textContent = 'I heard you. Preparing the calmest step.';
+            applyScreen('skylive');
+          }
+        });
+      });
+
+      // SkyLive controls
+      document.getElementById('halo-tap').addEventListener('click', () => {
+        const idx = VALID_STATES.indexOf(state.liveState);
+        const next = VALID_STATES[(idx + 1) % VALID_STATES.length];
+        applyLiveState(next);
+      });
+
+      document.getElementById('live-pause-btn').addEventListener('click', () => {
+        state.paused = !state.paused;
+        syncPauseUi();
+        if (state.paused) {
+          applyLiveState('waiting');
+          document.getElementById('live-heading').textContent = 'Guidance paused';
+          showToast('Paused');
+        } else {
+          applyLiveState('listening');
+          showToast('Resumed listening');
+        }
+      });
+
+      document.getElementById('live-repeat-btn').addEventListener('click', () => {
+        applyLiveState('speaking');
+        showToast('Repeating the last step');
+      });
+
+      document.getElementById('live-stop-btn').addEventListener('click', () => {
+        state.paused = false;
+        syncPauseUi();
+        applyLiveState('idle');
+        applyScreen('home');
+        showToast('Session ended');
+      });
+
+      // Overlay Bluetooth switch
+      const btSwitch = document.getElementById('bt-switch');
+      const btRow = document.getElementById('bt-row');
+      const btSub = document.getElementById('bt-row-sub');
+      const btCue = document.getElementById('bt-cue-badge');
+      const btCueText = document.getElementById('bt-cue-text');
+      const btCueIcon = document.getElementById('bt-cue-icon');
+      const overlayHintText = document.getElementById('overlay-hint-text');
+      const overlayHintIcon = document.getElementById('overlay-hint-icon');
+      const overlayStepStatus = document.getElementById('overlay-step-status');
+
+      btSwitch.addEventListener('click', () => {
+        state.btOn = !state.btOn;
+        btSwitch.setAttribute('aria-checked', String(state.btOn));
+        btRow.classList.toggle('is-done', state.btOn);
+        btCue.classList.toggle('is-done', state.btOn);
+
+        if (state.btOn) {
+          btSub.textContent = 'On · Ready to pair';
+          btCueText.textContent = 'Bluetooth is on';
+          btCueIcon.innerHTML = '<path d="m5 12 5 5L20 7"></path>';
+          overlayStepStatus.textContent = 'Step completed';
+          overlayHintIcon.style.color = 'var(--accent-seafoam)';
+          overlayHintIcon.style.borderColor = 'rgba(102,199,191,0.38)';
+          overlayHintIcon.style.background = 'rgba(102,199,191,0.16)';
+          overlayHintText.innerHTML = '<strong>All done.</strong> Bluetooth is turned on. Tap the switch again anytime to preview the cue.';
+          showToast('Bluetooth turned on');
+        } else {
+          btSub.textContent = 'Off · Ready to turn on';
+          btCueText.textContent = 'Step 1 · Tap switch';
+          btCueIcon.innerHTML = '<path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path>';
+          overlayStepStatus.textContent = 'Guiding in Settings';
+          overlayHintIcon.style.color = 'var(--accent-amber)';
+          overlayHintIcon.style.borderColor = 'rgba(245,176,65,0.36)';
+          overlayHintIcon.style.background = 'rgba(245,176,65,0.16)';
+          overlayHintText.innerHTML = '<strong>Tap the glowing Bluetooth switch.</strong> Or tap the floating orb on the side to pause or ask again.';
+        }
+      });
+
+      // Edge-snapping draggable floating Assistance Orb
+      const orbWrap = document.getElementById('assist-orb-wrap');
+      const orbBtn = document.getElementById('assist-orb-btn');
+      let dragState = null;
+      let didDrag = false;
+
+      function setDrawerOpen(open) {
+        orbWrap.classList.toggle('is-open', open);
+        orbBtn.setAttribute('aria-expanded', String(open));
+      }
+
+      orbBtn.addEventListener('pointerdown', (e) => {
+        const viewport = document.querySelector('.phone-viewport').getBoundingClientRect();
+        const wrapRect = orbWrap.getBoundingClientRect();
+        dragState = {
+          startX: e.clientX,
+          startY: e.clientY,
+          originLeft: wrapRect.left - viewport.left,
+          originTop: wrapRect.top - viewport.top,
+          viewportW: viewport.width,
+          viewportH: viewport.height
+        };
+        didDrag = false;
+        orbBtn.setPointerCapture(e.pointerId);
+      });
+
+      orbBtn.addEventListener('pointermove', (e) => {
+        if (!dragState) return;
+        const dx = e.clientX - dragState.startX;
+        const dy = e.clientY - dragState.startY;
+        if (Math.hypot(dx, dy) > 6) {
+          didDrag = true;
+          setDrawerOpen(false);
+        }
+        if (didDrag) {
+          const nextTop = Math.max(66, Math.min(dragState.viewportH - 180, dragState.originTop + dy));
+          const nextLeft = dragState.originLeft + dx;
+          orbWrap.style.top = nextTop + 'px';
+          if (nextLeft + 29 < dragState.viewportW / 2) {
+            orbWrap.classList.add('is-left');
+          } else {
+            orbWrap.classList.remove('is-left');
+          }
+        }
+      });
+
+      orbBtn.addEventListener('pointerup', () => {
+        if (!dragState) return;
+        dragState = null;
+        if (!didDrag) {
+          setDrawerOpen(!orbWrap.classList.contains('is-open'));
+        }
+      });
+
+      orbBtn.addEventListener('pointercancel', () => { dragState = null; });
+
+      document.querySelectorAll('[data-drawer-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-drawer-action');
+          setDrawerOpen(false);
+          if (act === 'pause') {
+            state.paused = !state.paused;
+            syncPauseUi();
+            showToast(state.paused ? 'Guidance paused' : 'Guidance resumed');
+          } else if (act === 'repeat') {
+            showToast('Repeating: tap the Bluetooth switch');
+          } else if (act === 'privacy') {
+            applyScreen('privacy');
+          } else if (act === 'stop') {
+            applyLiveState('idle');
+            applyScreen('home');
+            showToast('Session ended');
+          }
+        });
+      });
+
+      // Privacy resume
+      document.getElementById('privacy-resume-btn').addEventListener('click', () => {
+        applyLiveState('listening');
+        applyScreen('overlay');
+        showToast('Resumed safely');
+      });
+
+      // Settings: language picker
+      document.querySelectorAll('[data-lang]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.language = btn.getAttribute('data-lang');
+          document.querySelectorAll('[data-lang]').forEach((other) => {
+            const selected = other === btn;
+            other.classList.toggle('is-selected', selected);
+            other.setAttribute('aria-checked', String(selected));
+          });
+          showToast('Language set to ' + state.language);
+        });
+      });
+
+      // Settings: voice presets + animated preview
+      document.querySelectorAll('.voice-card').forEach((card) => {
+        const selectVoice = () => {
+          state.voice = card.getAttribute('data-voice');
+          document.querySelectorAll('.voice-card').forEach((other) => {
+            const selected = other === card;
+            other.classList.toggle('is-selected', selected);
+            other.setAttribute('aria-checked', String(selected));
+          });
+        };
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.preview-btn')) return;
+          selectVoice();
+        });
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectVoice();
+          }
+        });
+      });
+
+      document.querySelectorAll('[data-preview]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const voice = btn.getAttribute('data-preview');
+          const wasPlaying = btn.classList.contains('is-playing');
+          document.querySelectorAll('[data-preview]').forEach((b) => b.classList.remove('is-playing'));
+          clearTimeout(previewTimer);
+          if (!wasPlaying) {
+            btn.classList.add('is-playing');
+            showToast('Previewing ' + voice + ' voice');
+            previewTimer = setTimeout(() => btn.classList.remove('is-playing'), 2400);
+          }
+        });
+      });
+
+      // Speech pace slider
+      document.getElementById('pace-slider').addEventListener('input', (e) => {
+        document.getElementById('pace-label').textContent = PACE_LABELS[e.target.value] || 'Natural';
+      });
+
+      // Motion switch & inline text size controls
+      document.getElementById('motion-switch').addEventListener('click', () => {
+        applyReducedMotion(!state.reducedMotion);
+      });
+
+      document.querySelectorAll('[data-inline-scale]').forEach((btn) => {
+        btn.addEventListener('click', () => applyFontScale(btn.getAttribute('data-inline-scale')));
+      });
+
+      // Caregiver protected modal
+      const cgModal = document.getElementById('caregiver-modal');
+      document.getElementById('caregiver-row-btn').addEventListener('click', () => cgModal.classList.add('is-open'));
+      document.getElementById('caregiver-close-btn').addEventListener('click', () => cgModal.classList.remove('is-open'));
+      cgModal.addEventListener('click', (e) => {
+        if (e.target === cgModal) cgModal.classList.remove('is-open');
+      });
+
+      // Standalone demo toolbar controls
+      document.querySelectorAll('[data-ctrl-screen]').forEach((btn) => {
+        btn.addEventListener('click', () => applyScreen(btn.getAttribute('data-ctrl-screen')));
+      });
+      document.querySelectorAll('[data-ctrl-state]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyLiveState(btn.getAttribute('data-ctrl-state'));
+          if (state.screen !== 'skylive') applyScreen('skylive');
+        });
+      });
+      document.querySelectorAll('[data-ctrl-scale]').forEach((btn) => {
+        btn.addEventListener('click', () => applyFontScale(btn.getAttribute('data-ctrl-scale')));
+      });
+      document.getElementById('ctrl-skeleton').addEventListener('click', () => applySkeleton(!state.skeleton));
+      document.getElementById('ctrl-motion').addEventListener('click', () => applyReducedMotion(!state.reducedMotion));
+
+      // postMessage contract for parent viewer
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || d.type !== 'saathi_wireframe_ctrl') return;
+        if (typeof d.screen === 'string') applyScreen(d.screen);
+        if (typeof d.skeleton === 'boolean') applySkeleton(d.skeleton);
+        if (typeof d.state === 'string') applyLiveState(d.state);
+        if (typeof d.reducedMotion === 'boolean') applyReducedMotion(d.reducedMotion);
+        if (typeof d.fontScale === 'number' || typeof d.fontScale === 'string') applyFontScale(d.fontScale);
+      });
+
+      // Initialize defaults
+      applyReducedMotion(state.reducedMotion);
+      applyLiveState(state.liveState);
+      applyFontScale(state.fontScale);
+      applyScreen(state.screen);
+    })();
+  </script>
+</body>
+</html>

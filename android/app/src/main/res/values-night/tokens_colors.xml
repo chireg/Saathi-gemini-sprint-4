@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Concept 4 Dark Mode: Nocturnal Mist + Soft Seafoam + Liquid Glass -->
+    <color name="token_bg">#0B1212</color>
+    <color name="token_surface">#16201F</color>
+    <color name="token_surface_variant">#1E2B2A</color>
+    <color name="token_surface_container_high">#263635</color>
+
+    <!-- Concept 4 Stage Gradient (Nocturnal Mist) -->
+    <color name="token_stage_start">#0B1212</color>
+    <color name="token_stage_mid">#101716</color>
+    <color name="token_stage_end">#0D1515</color>
+
+    <!-- Concept 4 Frosted Glass Sheets & Pills -->
+    <color name="token_sheet_bg">#D616201F</color>
+    <color name="token_sheet_stroke">#2EFFFFFF</color>
+    <color name="token_sheet_outline">#1F66C7BF</color>
+    <color name="token_glass_pill_bg">#BF1B2726</color>
+    <color name="token_glass_pill_stroke">#2BFFFFFF</color>
+    <color name="token_glass_grab">#38FFFFFF</color>
+    <color name="token_icon_tile_bg">#2466C7BF</color>
+
+    <!-- LiquidGlassOrbView & ShimmerSkeletonView Tokens -->
+    <color name="token_glass_dome_center">#CC243534</color>
+    <color name="token_glass_dome_edge">#99111B1B</color>
+    <color name="token_glass_glint">#55FFFFFF</color>
+    <color name="token_glass_rim_hi">#66FFFFFF</color>
+    <color name="token_glass_rim_lo">#2466C7BF</color>
+    <color name="token_shimmer_base">#18FFFFFF</color>
+    <color name="token_shimmer_hi">#33FFFFFF</color>
+
+    <color name="token_primary">#66C7BF</color>
+    <color name="token_primary_pressed">#4FB2AA</color>
+    <color name="token_primary_btn_start">#66C7BF</color>
+    <color name="token_primary_btn_end">#44A8A0</color>
+    <color name="token_primary_container">#153735</color>
+    <color name="token_on_primary">#0B2220</color>
+    <color name="token_on_primary_container">#B9EFEA</color>
+
+    <!-- Warm amber reserved strictly for active highlight cues & attention states -->
+    <color name="token_highlight_amber">#F5B041</color>
+    <color name="token_amber_container">#3B2B0D</color>
+    <color name="token_on_amber_container">#FDE6B3</color>
+
+    <color name="token_ink_primary">#F0F5F4</color>
+    <color name="token_ink_secondary">#B0BFBC</color>
+    <color name="token_ink_tertiary">#869996</color>
+
+    <color name="token_outline">#2B3A38</color>
+    <color name="token_outline_strong">#3C504D</color>
+
+    <color name="token_success">#6EE7A7</color>
+    <color name="token_success_container">#132E20</color>
+    <color name="token_on_success_container">#B6F5D3</color>
+
+    <color name="token_warning">#F5B041</color>
+    <color name="token_warning_container">#3B2B0D</color>
+    <color name="token_on_warning_container">#FDE6B3</color>
+
+    <color name="token_error">#F89A94</color>
+    <color name="token_error_container">#3D1B18</color>
+    <color name="token_on_error_container">#FECDC9</color>
+
+    <color name="token_privacy">#8FAAC8</color>
+    <color name="token_privacy_container">#182433</color>
+    <color name="token_on_privacy_container">#D5E2F0</color>
+
+    <color name="token_orb_core_start">#66C7BF</color>
+    <color name="token_orb_core_end">#2B8E87</color>
+    <color name="token_orb_halo">#4466C7BF</color>
+    <color name="token_orb_rim">#E6F6F5</color>
+    <color name="token_orb_muted_start">#4E5B57</color>
+    <color name="token_orb_muted_end">#36403D</color>
+
+    <color name="token_overlay_badge_bg">#161D1C</color>
+    <color name="token_overlay_badge_text">#FDE6B3</color>
+    <color name="token_overlay_stroke">#3F4C48</color>
+    <color name="token_ripple">#2B66C7BF</color>
+    <color name="token_ripple_on_primary">#330B2220</color>
+
+    <!-- Interactive State & Slider Tokens -->
+    <color name="token_surface_hover">#1466C7BF</color>
+    <color name="token_surface_active">#2666C7BF</color>
+    <color name="token_disabled_bg">#1B2524</color>
+    <color name="token_disabled_ink">#5D706D</color>
+    <color name="token_focus_ring">#66C7BF</color>
+    <color name="token_slider_track">#2E3F3D</color>
+    <color name="token_slider_tick">#7FA09C</color>
+</resources>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" width="320" height="96" role="img" aria-labelledby="elem6-title">
+  <title id="elem6-title">Saathi Custom Element — Language Switcher Crest</title>
+  <defs>
+    <linearGradient id="elem6-bg" x1="0" y1="0" x2="320" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#EAF7F5" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="elem6-arc" x1="28" y1="48" x2="292" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E5A58" />
+      <stop offset="50%" stop-color="#2AA89B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <rect x="6" y="8" width="308" height="80" rx="40" fill="url(#elem6-bg)" stroke="#0E5A58" stroke-opacity="0.16" stroke-width="1.8" />
+  <!-- Soft connecting Aqua-Amber voice arc -->
+  <path d="M52 62C104 76 216 76 268 62" fill="none" stroke="url(#elem6-arc)" stroke-width="2.6" stroke-linecap="round" stroke-opacity="0.65" />
+  <!-- 4 Pill Segments -->
+  <rect x="20" y="22" width="68" height="32" rx="16" fill="#0E5A58" />
+  <text x="54" y="42" text-anchor="middle" font-family="'Noto Sans Telugu', sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">తెలుగు</text>
+  <rect x="94" y="22" width="66" height="32" rx="16" fill="#2AA89B" fill-opacity="0.14" stroke="#2AA89B" stroke-opacity="0.4" stroke-width="1.2" />
+  <text x="127" y="42" text-anchor="middle" font-family="'Noto Sans Devanagari', sans-serif" font-size="13" font-weight="600" fill="#0E5A58">हिन्दी</text>
+  <rect x="166" y="22" width="58" height="32" rx="16" fill="#2AA89B" fill-opacity="0.14" stroke="#2AA89B" stroke-opacity="0.4" stroke-width="1.2" />
+  <text x="195" y="43" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="13" font-weight="700" fill="#0E5A58">EN</text>
+  <rect x="230" y="22" width="70" height="32" rx="16" fill="#D97706" fill-opacity="0.14" stroke="#D97706" stroke-opacity="0.42" stroke-width="1.2" />
+  <text x="265" y="43" text-anchor="middle" font-family="'Noto Nastaliq Urdu', sans-serif" font-size="13" font-weight="600" fill="#92400E">اردو</text>
+  <!-- Center Amber voice cue dot -->
+  <circle cx="160" cy="72" r="4" fill="#D97706" />
+</svg>

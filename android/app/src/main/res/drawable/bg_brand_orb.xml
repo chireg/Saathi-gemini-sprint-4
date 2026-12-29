@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:angle="135"
+        android:endColor="@color/token_orb_core_end"
+        android:startColor="@color/token_orb_core_start"
+        android:type="linear" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/token_orb_rim" />
+</shape>
