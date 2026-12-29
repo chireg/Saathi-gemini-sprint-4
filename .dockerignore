@@ -22,4 +22,5 @@ server/.venv
 
 *.log
 *.apk
+!web/public/downloads/saathi-android.apk
 .DS_Store

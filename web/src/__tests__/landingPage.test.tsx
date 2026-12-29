@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { LandingPage } from "../components/screens/LandingPage";
+import {
+  LandingPage,
+  SAATHI_APK_DOWNLOAD_PATH,
+  SAATHI_APK_FILENAME,
+} from "../components/screens/LandingPage";
 import { extractYouTubeEmbedUrl, extractYouTubeVideoId } from "../config/demoVideo";
 
 describe("demoVideo YouTube URL parsing", () => {
@@ -56,5 +60,21 @@ describe("LandingPage", () => {
       "src",
       "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
     );
+  });
+
+  it("exposes Android APK download links in both hero and download section", () => {
+    render(<LandingPage videoUrl={null} onLaunchDemo={vi.fn()} />);
+
+    const heroLink = screen.getByTestId("landing-hero-apk-btn");
+    const sectionLink = screen.getByTestId("landing-download-apk-btn");
+
+    expect(screen.getByTestId("landing-apk-section")).toBeInTheDocument();
+    for (const link of [heroLink, sectionLink]) {
+      expect(link.tagName).toBe("A");
+      expect(link).toHaveAttribute("href", SAATHI_APK_DOWNLOAD_PATH);
+      expect(link).toHaveAttribute("download", SAATHI_APK_FILENAME);
+    }
+    expect(SAATHI_APK_DOWNLOAD_PATH).toBe("/downloads/saathi-android.apk");
+    expect(SAATHI_APK_FILENAME).toBe("Saathi-Android-v0.1.5.apk");
   });
 });

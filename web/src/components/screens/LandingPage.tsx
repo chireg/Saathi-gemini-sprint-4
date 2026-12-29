@@ -16,6 +16,9 @@ import {
   extractYouTubeEmbedUrl,
 } from "../../config/demoVideo";
 
+export const SAATHI_APK_DOWNLOAD_PATH = "/downloads/saathi-android.apk";
+export const SAATHI_APK_FILENAME = "Saathi-Android-v0.1.5.apk";
+
 interface LandingPageProps {
   videoUrl?: string | null;
   onLaunchDemo: () => void;
@@ -35,6 +38,26 @@ function renderExampleIcon(kind: ExamplePrompt["icon"]) {
     case "shopping":
       return <BagIcon size={17} />;
   }
+}
+
+function DownloadIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M5 21h14" />
+    </svg>
+  );
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -78,6 +101,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               Try Live Demo
             </Button>
+            <a
+              href={SAATHI_APK_DOWNLOAD_PATH}
+              download={SAATHI_APK_FILENAME}
+              className="s-btn s-btn--secondary s-btn--lg landing-apk-link"
+              data-testid="landing-hero-apk-btn"
+            >
+              <span className="s-btn__icon" aria-hidden="true">
+                <DownloadIcon size={18} />
+              </span>
+              <span className="s-btn__label">Download Android APK</span>
+            </a>
             <Button
               variant="secondary"
               size="lg"
@@ -186,6 +220,62 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* 2.5 Android APK Download Section */}
+      <section
+        id="saathi-android-download"
+        className="landing-apk-section"
+        aria-labelledby="landing-apk-title"
+        data-testid="landing-apk-section"
+      >
+        <div className="landing-apk-card glass-panel">
+          <div className="landing-apk-top">
+            <div className="landing-apk-copy">
+              <span className="landing-pill landing-apk-meta">
+                Android 8.0+ · v0.1.5 · 7.2 MB · Pre-connected to Cloud
+              </span>
+              <h3 id="landing-apk-title" className="landing-section-title">
+                Get Saathi for Android
+              </h3>
+              <p className="landing-section-sub">
+                For the full experience, install the native Android app. It works across
+                real installed apps — including Google Maps, Settings, Play Store, and
+                WhatsApp — with both <strong>Guide Me</strong> and <strong>Auto Mode</strong>{" "}
+                already wired to the live cloud server.
+              </p>
+            </div>
+
+            <div className="landing-apk-cta">
+              <a
+                href={SAATHI_APK_DOWNLOAD_PATH}
+                download={SAATHI_APK_FILENAME}
+                className="s-btn s-btn--primary s-btn--lg landing-apk-link"
+                data-testid="landing-download-apk-btn"
+              >
+                <span className="s-btn__icon" aria-hidden="true">
+                  <DownloadIcon size={18} />
+                </span>
+                <span className="s-btn__label">Download Android APK (v0.1.5)</span>
+              </a>
+            </div>
+          </div>
+
+          <ol className="landing-apk-steps" aria-label="Android APK install steps">
+            <li className="landing-apk-step">
+              <span className="landing-step-num" aria-hidden="true">1</span>
+              <span>Tap Download on your Android phone</span>
+            </li>
+            <li className="landing-apk-step">
+              <span className="landing-step-num" aria-hidden="true">2</span>
+              <span>Open the APK &amp; allow &ldquo;Install unknown apps&rdquo;</span>
+            </li>
+            <li className="landing-apk-step">
+              <span className="landing-step-num" aria-hidden="true">3</span>
+              <span>Grant Microphone &amp; Accessibility permissions</span>
+            </li>
+          </ol>
         </div>
       </section>
 

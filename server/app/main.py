@@ -873,6 +873,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
+        @app.get("/downloads/saathi-android.apk")
+        async def download_android_apk():
+            apk_file = web_dist / "downloads" / "saathi-android.apk"
+            if apk_file.is_file():
+                return FileResponse(
+                    str(apk_file),
+                    media_type="application/vnd.android.package-archive",
+                    filename="Saathi-Android-v0.1.5.apk",
+                )
+            return JSONResponse({"error": "apk_not_found"}, status_code=404)
+
         @app.get("/{full_path:path}")
         async def serve_spa(full_path: str):
             candidate = (web_dist / full_path).resolve()
