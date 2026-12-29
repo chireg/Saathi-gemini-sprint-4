@@ -52,6 +52,12 @@ Our reference task asks Saathi for walking directions between two Hyderabad land
 
 ![Live Cloud Run Web Demo Storyboard](docs/submission/workflow-storyboard.png)
 
+#### Latest Android App v0.1.5 (build 5) — Emulator Captures (`Saathi_Pixel_8`)
+
+Because no physical phone was connected over USB, we also booted the latest `app-debug.apk` (built 2026-12-29 21:33 IST) on the local `Saathi_Pixel_8` Android emulator (`1080×2400`, DND ON, zero notifications) and captured the updated UI, live Gemini greeting, floating `56dp` overlay orb, and expanded `≥48dp` human-control drawer:
+
+![Latest Android App v0.1.5 Storyboard (Emulator)](docs/submission/android-storyboard.png)
+
 ### 4. Guide Me vs. Auto Mode
 
 | Feature | Guide Me (Default) | Auto Mode (Opt-In, Guarded) |

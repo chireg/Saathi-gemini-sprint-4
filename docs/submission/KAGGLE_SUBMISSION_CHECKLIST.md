@@ -13,6 +13,8 @@
 | [`architecture-diagram.png`](architecture-diagram.png) | `1600×1180` @2× | Exact codebase architecture diagram |
 | [`flow-diagram.png`](flow-diagram.png) | `1600×900` @2× | Runtime control loop diagram |
 | [`security-privacy-architecture.png`](security-privacy-architecture.png) | `1600×920` @2× | Defense-in-depth privacy & safety diagram |
+| [`android-storyboard.png`](android-storyboard.png) | `1920×920` @2× | 6-screen storyboard of **latest Android app v0.1.5** (`Saathi_Pixel_8` emulator) |
+| [`android_00_launch.png`](android_00_launch.png) – [`android_06_drawer.png`](android_06_drawer.png) | `1080×2400` PNGs | Latest Onboarding, Home, SkyLive, Language & Voice, Settings, Live Overlay Orb, & Human-Control Drawer (`v0.1.5`, DND ON) |
 | [`workflow-storyboard.png`](workflow-storyboard.png) | `1600×1280` @2× | 4-step storyboard of **real live Cloud Run Web Demo** |
 | [`live_01_landing.png`](live_01_landing.png) | `1440×900` @2× | Live Cloud Run Landing Page (logged out) |
 | [`live_02_demo_home.png`](live_02_demo_home.png) | `1440×900` @2× | Live Cloud Run Demo Sandbox home |
