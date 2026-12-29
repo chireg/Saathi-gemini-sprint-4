@@ -918,3 +918,72 @@ def test_is_resumable_inactivity_close_accepts_409_aborted() -> None:
         _FakeCloseError("received 1008", code=1008)
     )
 
+
+@pytest.mark.asyncio
+async def test_auto_mode_dispatches_open_app_from_saathi_foreground_screen() -> None:
+    from app.agent.auto_planner import AutoPlanStep
+
+    sent_json: list[dict[str, object]] = []
+
+    async def _send_json(payload: dict[str, object]) -> None:
+        sent_json.append(payload)
+
+    async def _send_bytes(payload: bytes) -> None:
+        _ = payload
+
+    class _OpenMapsPlanner:
+        async def aplan_next_step(self, **_kwargs: object) -> AutoPlanStep:
+            return AutoPlanStep(
+                subgoals_done=[],
+                remaining_subgoals=["Open Maps", "Find Charminar"],
+                action="open_app",
+                app_name="Maps",
+                cue_label="Opening Maps",
+                spoken_narration="Opening Google Maps.",
+            )
+
+    ctrl = SessionController(
+        settings=Settings(
+            _env_file=None,
+            SAATHI_AGENT_MODE="gemini_live",
+            GEMINI_API_KEY=_FAKE_GEMINI_KEY,
+            ALLOW_AUTO_MODE=True,
+        ),
+        send_json=_send_json,
+        send_bytes=_send_bytes,
+        auto_planner=_OpenMapsPlanner(),
+    )
+    try:
+        ctrl.execution_mode = "auto"
+        ctrl.latest_v2_obs = ScreenObservationMessage(
+            appPackage="com.saathi.app",
+            appLabel="Saathi",
+            screenTitle="SkyLive",
+            screenVersion=1,
+            timestampMs=1_700_000_000_000,
+            viewportWidth=1080,
+            viewportHeight=2400,
+            elements=[
+                UiElement(
+                    id="el_1",
+                    resourceId="liveModeToggleButton",
+                    text="Auto Mode",
+                    role="button",
+                    clickable=True,
+                    enabled=True,
+                    visible=True,
+                    boundsNorm=[0.55, 0.04, 0.85, 0.08],
+                )
+            ],
+        )
+        res = await ctrl.apply_v2_intent("Open Maps and find Charminar")
+        assert res["accepted"] is True
+        assert res["hasObservation"] is True
+        actions = [m for m in sent_json if m.get("type") == "perform_action"]
+        assert len(actions) == 1
+        assert actions[0]["action"] == "open_app"
+        assert actions[0]["appName"] == "Maps"
+    finally:
+        await ctrl.close()
+
+

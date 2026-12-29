@@ -402,4 +402,79 @@ class UniversalScreenExtractorTest {
         val drivingEl = result.observation.elements.first { it.clickable && it.text == "Driving mode: 26 minutes" }
         assertEquals(true, drivingEl.selected)
     }
+
+    @Test
+    fun extractsSelfApplicationWindowStrippingVolatileViewsWithoutFalsePrivacyBlock() {
+        fun makeSaathiScreen(captionText: String, statePill: String): FakeNode {
+            val root = FakeNode(packageName = "com.saathi.app")
+            root.add(
+                FakeNode(
+                    packageName = "com.saathi.app",
+                    className = "android.widget.TextView",
+                    viewIdResourceName = "com.saathi.app:id/privacyHelpBody",
+                    text = "Saathi never sends passwords, OTPs, PINs, or banking apps.",
+                    boundsInScreen = LocalBounds(40, 200, 1040, 340),
+                )
+            )
+            root.add(
+                FakeNode(
+                    packageName = "com.saathi.app",
+                    className = "android.widget.Button",
+                    viewIdResourceName = "com.saathi.app:id/liveModeToggleButton",
+                    text = "Auto Mode",
+                    isClickable = true,
+                    boundsInScreen = LocalBounds(600, 100, 920, 200),
+                )
+            )
+            root.add(
+                FakeNode(
+                    packageName = "com.saathi.app",
+                    className = "android.widget.TextView",
+                    viewIdResourceName = "com.saathi.app:id/latestHintText",
+                    text = captionText,
+                    boundsInScreen = LocalBounds(40, 1800, 1040, 1960),
+                )
+            )
+            root.add(
+                FakeNode(
+                    packageName = "com.saathi.app",
+                    className = "android.widget.TextView",
+                    viewIdResourceName = "com.saathi.app:id/liveStatePill",
+                    text = statePill,
+                    boundsInScreen = LocalBounds(200, 100, 500, 180),
+                )
+            )
+            root.add(
+                FakeNode(
+                    packageName = "com.saathi.app",
+                    className = "android.widget.TextView",
+                    viewIdResourceName = "com.saathi.app:id/liveStateHeadline",
+                    text = statePill,
+                    boundsInScreen = LocalBounds(200, 900, 880, 1000),
+                )
+            )
+            return root
+        }
+
+        val firstRoot = makeSaathiScreen("Listening for your request", "Listening")
+        val secondRoot = makeSaathiScreen("Opening Google Maps now", "Thinking")
+
+        // Default allowSelfApplicationWindow = false still ignores com.saathi.app.
+        val defaultIgnored = extractor.extract(firstRoot, 1, 1080, 2400)
+        assertTrue(defaultIgnored.isIgnoredSystemOverlay)
+        assertTrue(defaultIgnored.observation.elements.isEmpty())
+
+        // Opt-in allowSelfApplicationWindow = true extracts real controls, ignores volatile UI,
+        // and does not false-block explanatory help prose mentioning passwords/OTPs/PINs/banking.
+        val first = extractor.extract(firstRoot, 1, 1080, 2400, appLabel = "Saathi", allowSelfApplicationWindow = true)
+        val second = extractor.extract(secondRoot, 2, 1080, 2400, appLabel = "Saathi", allowSelfApplicationWindow = true)
+
+        assertFalse(first.isIgnoredSystemOverlay)
+        assertFalse(first.privacyVerdict.isBlocked)
+        assertTrue(first.observation.elements.any { it.resourceId == "liveModeToggleButton" })
+        assertFalse(first.observation.elements.any { it.resourceId == "latestHintText" })
+        assertFalse(first.observation.elements.any { it.resourceId == "liveStatePill" })
+        assertFalse(first.observation.elements.any { it.resourceId == "liveStateHeadline" })
+        assertEquals(first.semanticHash, second.semanticHash)
+    }
 }

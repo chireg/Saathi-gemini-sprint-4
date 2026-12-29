@@ -36,6 +36,7 @@ local.properties
 
 # Local agent / skill caches & logs
 .gemini/
+.system_generated/
 *.log
 *.pem
 *.key

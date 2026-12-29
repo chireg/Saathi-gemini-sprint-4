@@ -66,6 +66,7 @@ class UniversalScreenExtractor(
         } else {
             WindowSecurityState.UNKNOWN
         },
+        allowSelfApplicationWindow: Boolean = false,
     ): UniversalExtractionResult {
         val safeWidth = viewportWidth.coerceAtLeast(1)
         val safeHeight = viewportHeight.coerceAtLeast(1)
@@ -74,9 +75,10 @@ class UniversalScreenExtractor(
         val safeTimestampMs = timestampMs.coerceAtLeast(0L)
         val rawPkg = root?.packageName?.trim().takeUnless { it.isNullOrBlank() } ?: "unknown.app"
         val safePkg = sanitizePackageName(rawPkg)
+        val isSelfApp = allowSelfApplicationWindow && rawPkg == selfPackageName
 
-        // Ignore our own overlay windows entirely.
-        if (rawPkg == selfPackageName) {
+        // Ignore our own overlay windows entirely (unless explicitly extracting our foreground app activity).
+        if (rawPkg == selfPackageName && !allowSelfApplicationWindow) {
             return ignoredResult(
                 appPackage = safePkg,
                 screenVersion = safeScreenVersion,
@@ -90,13 +92,32 @@ class UniversalScreenExtractor(
         }
 
         // Step 1: Run LocalPrivacyGuard FIRST (including SystemUI credential/biometric prompts!).
-        val verdict = LocalPrivacyGuard.evaluate(
-            packageName = rawPkg,
-            root = root,
-            isSecureWindow = isSecureWindow,
-            activityName = activityName,
-            windowSecurityState = windowSecurityState,
-        )
+        // For Saathi's own foreground activity, avoid false-blocking explanatory help prose mentioning
+        // "passwords", "OTPs", "PINs", or "banking apps" — only block on secure windows or real password nodes.
+        val verdict = if (isSelfApp) {
+            if (isSecureWindow ||
+                windowSecurityState == WindowSecurityState.KNOWN_SECURE ||
+                (root != null && hasVisiblePasswordNode(root))
+            ) {
+                LocalPrivacyGuard.evaluate(
+                    packageName = rawPkg,
+                    root = root,
+                    isSecureWindow = isSecureWindow,
+                    activityName = activityName,
+                    windowSecurityState = windowSecurityState,
+                )
+            } else {
+                PrivacyVerdict.SAFE
+            }
+        } else {
+            LocalPrivacyGuard.evaluate(
+                packageName = rawPkg,
+                root = root,
+                isSecureWindow = isSecureWindow,
+                activityName = activityName,
+                windowSecurityState = windowSecurityState,
+            )
+        }
         if (verdict.isBlocked) {
             val blockedObs = ScreenObservationMessage(
                 appPackage = safePkg,
@@ -187,8 +208,13 @@ class UniversalScreenExtractor(
 
             // Never ingest our own overlay or SystemUI notification shade nodes embedded in a window.
             val nodePkg = node.packageName
-            if (nodePkg == selfPackageName) continue
+            if (nodePkg == selfPackageName && !allowSelfApplicationWindow) continue
             if (nodePkg == SYSTEM_UI_PACKAGE && node !== root) continue
+
+            val rawShortResId = shortResourceId(node.viewIdResourceName)
+            if (isSelfApp && rawShortResId != null && rawShortResId in SELF_VOLATILE_RESOURCE_IDS) {
+                continue
+            }
 
             val sensitive = LocalPrivacyGuard.isSensitiveNode(node) ||
                 LocalPrivacyGuard.isPrivateComposeField(node)
@@ -497,8 +523,39 @@ class UniversalScreenExtractor(
         )
     }
 
+    private fun hasVisiblePasswordNode(root: NodeSnapshot): Boolean {
+        val visited: MutableSet<NodeSnapshot> = Collections.newSetFromMap(IdentityHashMap())
+        val queue = ArrayDeque<NodeSnapshot>()
+        queue.addLast(root)
+        while (queue.isNotEmpty() && visited.size < maxElements * 4) {
+            val node = queue.removeFirst()
+            if (!visited.add(node)) continue
+            if (node.isPassword && node.isVisibleToUser) return true
+            for (child in node.children) {
+                queue.addLast(child)
+            }
+        }
+        return false
+    }
+
     companion object {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+
+        val SELF_VOLATILE_RESOURCE_IDS: Set<String> = setOf(
+            "latestHintText",
+            "liveStatePill",
+            "liveStateHeadline",
+            "liveInlineErrorText",
+            "liveCaptionShimmer",
+            "liveShimmerRow1",
+            "liveShimmerRow2",
+            "liveShimmerRow3",
+            "liveOrbView",
+            "liveStageTintView",
+            "audioDiagnosticsText",
+            "settingsAudioDiagnosticsText",
+            "debugDiagnosticsText",
+        )
 
         private val APP_PACKAGE_RE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$""")
         private val RESOURCE_ID_RE = Regex("""^[A-Za-z0-9_.:/$()-]{1,160}$""")

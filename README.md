@@ -3,7 +3,7 @@
 **Saathi** is a multilingual, voice-first Android and Web UI companion that helps users complete tasks step by step across apps. By default, **Guide Me** runs in read-only mode—listening, speaking concise instructions in the user's preferred language, highlighting one verified UI control at a time, and confirming screen progress without touching the device. Users can explicitly opt in to **SkyLive Auto Mode**, which executes guarded actions (tap, scroll, swipe, slider adjustment, safe text input, back/home, and app launch) while keeping sensitive screens, credentials, payments, bookings, messages, deletions, and permission/security changes under strict user control.
 
 > **Naming & Model Note**
-> - **SkyLive** is Saathi's integration name for the **Gemini Live API** (`google-genai` SDK on `v1beta` streaming `gemini-4-live`)—it is **not** a separate third-party service.
+> - **SkyLive** is Saathi's integration name for the **Gemini Live API** (`google-genai` SDK on `v1beta` streaming `gemini-live-1` by default, with `gemini-4-live` compatibility)—it is **not** a separate third-party service.
 > - **Gemini Nano** is **not** used, bundled, or required anywhere in this repository.
 
 ---
@@ -62,7 +62,7 @@ flowchart LR
         Adapter --> Local
     end
 
-    Gemini <-->|"16k/24k PCM + Tools"| LiveAPI["Gemini Live API (gemini-4-live, v1beta)"]
+    Gemini <-->|"16k/24k PCM + Tools"| LiveAPI["Gemini Live API (gemini-live-1 / gemini-4-live, v1beta)"]
 
     SimClock & WebAudio <-->|"WS JSON + Binary PCM"| API
     A11y & FGS <-->|"WS JSON + Binary PCM"| API
@@ -76,7 +76,10 @@ flowchart LR
 
 | Mode | Env Config | Model ID | Behaviour |
 |---|---|---|---|
-| **SkyLive (Gemini Live)** | `SAATHI_AGENT_MODE=gemini_live` + `GEMINI_API_KEY` | `gemini-4-live` (`v1beta`, via `GEMINI_LIVE_MODEL`) | Streams 16 kHz / 24 kHz PCM with `google-genai`, Protocol v2 screen/action tools, context compression, and session resumption. |
+| **SkyLive (Gemini Live)** | `SAATHI_AGENT_MODE=gemini_live` + `GEMINI_API_KEY` | `gemini-live-1` default (`gemini-4-live` compatible, `v1beta`, via `GEMINI_LIVE_MODEL`) | Streams 16 kHz / 24 kHz PCM with `google-genai`, Protocol v2 screen/action tools, context compression, and session resumption. |
+| **Structured Planner (L1)** | `PRIMARY_AGENT_MODEL` | `gemini-helium` | Fast structured UI reasoning for `auto_planner.py` and L1 adaptive routing. |
+| **Tiebreaker (L2)** | `OPTIONAL_TIEBREAKER_MODEL` | `gemini-4-neon` | Escalated reasoning for ambiguous multi-step flows and tie-breaking. |
+| **Independent Evaluator** | `EVALUATOR_MODEL` (`eval/judge.py`) | `gemini-4-carbon` | Strictly separated offline judge model (enforced by `validate_distinct_models`). |
 | **Local Voice Mode (Deterministic)** | `SAATHI_AGENT_MODE=deterministic` (default without API key & default in container) | `deterministic-local` | Zero-key fallback using multilingual intent parsing + `domain.py` recovery engine + browser/Android speech APIs. Labelled transparently as Local Voice Mode. |
 | **Fixture Mode** | `ALLOW_FIXTURE_MODE=true` (strictly disabled by default) | `fixture` | Test-only mode. Rejected at startup in `staging` and `production` (`SAATHI_ENV`). |
 
@@ -155,7 +158,7 @@ docker run --rm -p 8080:8080 saathi:local
 # With SkyLive (Gemini Live) at runtime — never bake API keys into the image
 docker run --rm -p 8080:8080 \
   -e SAATHI_AGENT_MODE=gemini_live \
-  -e GEMINI_LIVE_MODEL=gemini-4-live \
+  -e GEMINI_LIVE_MODEL=gemini-live-1 \
   -e GEMINI_API_KEY="$GEMINI_API_KEY" \
   saathi:local
 

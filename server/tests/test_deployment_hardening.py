@@ -962,6 +962,9 @@ def test_healthz_auth_required_and_token_endpoint_stays_fail_closed() -> None:
     assert r_prod_health.json()["authRequired"] is True
     assert _STRONG_SECRET not in r_prod_health.text
     assert _ISSUER_KEY not in r_prod_health.text
+    r_prod_api_health = prod_client.get("/api/health")
+    assert r_prod_api_health.status_code == 200
+    assert r_prod_api_health.json() == r_prod_health.json()
 
     assert (
         prod_client.post("/api/auth/token", json={"userId": "tester"}).status_code

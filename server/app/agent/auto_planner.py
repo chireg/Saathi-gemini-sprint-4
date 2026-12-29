@@ -230,6 +230,7 @@ RULES (highest priority first):
 9. Never repeat an action from action_history that already failed or left the screen unchanged; choose an alternative visible element, scroll_down/scroll_up, navigate_back, or return clarify.
 10. Use adjust_slider(target_element_id, sliderPercent=0..100) for sliders — never repeatedly tap a slider.
 11. For meaningful Auto actions (`open_app`, `tap` on a named control, `type_text`, `adjust_slider`), provide a concise 3-6 word `spoken_narration` in the requested `locale` (e.g. "Opening Settings.", "Adjusting brightness."). Keep `spoken_narration` empty (`""`) for rapid scrolls, swipes, or retries. For `complete`, `clarify`, `wait`, caution confirmations, or error recovery, keep it concise, warm, and natural in the requested `locale`.
+12. When `pkg=com.saathi.app` (Saathi's own screen) and the user asks to perform a task in another app or on the phone, immediately return `action="open_app"` with the target app name (or `go_home` if no specific app is named) — never tap Saathi's Stop, Pause, or Privacy controls.
 """
 
 
@@ -263,6 +264,7 @@ RULES (highest priority first):
 6. Only return `action="scroll_down"|"scroll_up"|"navigate_back"|"open_app"` with `target_element_id=null` when the needed control is genuinely NOT visible on the current screen.
    - HOME SCREEN / LAUNCHER RULE: On `com.android.launcher` (or Home), ALWAYS highlight the target app icon (`action="tap"`) if visible in `els`. If the app icon is NOT visible on this Home page, highlight the Search bar if visible OR return `action="scroll_up"`/`"swipe_left"` with a clear instruction telling the user to swipe up to open the apps drawer or swipe left to find the app — NEVER leave the user with a vague "Please open X.".
 7. Never invent buttons absent from `els`. Keep `spoken_narration` concise (1 short sentence) in the requested `locale`.
+8. When `pkg=com.saathi.app` (Saathi's own screen): if the user asks about Saathi's own controls or settings, highlight the exact matching element from `els`; if the user asks to open or use another app (e.g., Maps, Settings, WhatsApp), calmly instruct them to go to their Home screen first so they can open that app (never claim you cannot see the screen).
 """
 
 

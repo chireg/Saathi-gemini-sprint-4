@@ -211,4 +211,117 @@ describe("HighlightOverlay rendered-first guidanceRev handshake", () => {
       document.body.removeChild(container);
     }
   });
+
+  it("renders highlight overlay for v2 simulated apps matching activeAppId package", async () => {
+    const container = document.createElement("div");
+    container.setAttribute("data-saathi-app", "com.android.settings");
+    const btn = document.createElement("button");
+    btn.setAttribute("data-saathi-id", "el_bluetooth_switch");
+    btn.getBoundingClientRect = () =>
+      ({
+        top: 120,
+        left: 200,
+        right: 264,
+        bottom: 156,
+        width: 64,
+        height: 36,
+        x: 200,
+        y: 120,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    container.appendChild(btn);
+    document.body.appendChild(container);
+
+    const onResult = vi.fn();
+    try {
+      const { getByTestId } = render(
+        <HighlightOverlay
+          highlight={{
+            type: "highlight",
+            requestId: "req_v2_bt",
+            controlId: "el_bluetooth_switch",
+            screenRev: 3,
+            goalRev: 1,
+            guidanceRev: 2,
+            cueLabel: "Turn on Bluetooth",
+          }}
+          activeAppId="com.android.settings"
+          currentScreenRev={3}
+          currentGoalRev={0}
+          currentGuidanceRev={1}
+          onResult={onResult}
+          onClearLocal={vi.fn()}
+        />
+      );
+      expect(getByTestId("highlight-overlay")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(onResult).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requestId: "req_v2_bt",
+            controlId: "el_bluetooth_switch",
+            rendered: true,
+            reason: null,
+          })
+        );
+      });
+    } finally {
+      document.body.removeChild(container);
+    }
+  });
+
+  it("accepts retry highlights with guidanceRev=0 even when currentGuidanceRev > 0", async () => {
+    const container = document.createElement("div");
+    container.setAttribute("data-saathi-app", "com.android.settings");
+    const btn = document.createElement("button");
+    btn.setAttribute("data-saathi-id", "el_display_row");
+    btn.getBoundingClientRect = () =>
+      ({
+        top: 160,
+        left: 100,
+        right: 300,
+        bottom: 210,
+        width: 200,
+        height: 50,
+        x: 100,
+        y: 160,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    container.appendChild(btn);
+    document.body.appendChild(container);
+
+    const onResult = vi.fn();
+    try {
+      const { getByTestId } = render(
+        <HighlightOverlay
+          highlight={{
+            type: "highlight",
+            requestId: "req_retry_g0",
+            controlId: "el_display_row",
+            screenRev: 7,
+            goalRev: 2,
+            guidanceRev: 0,
+            cueLabel: "Display & text size",
+          }}
+          activeAppId="com.android.settings"
+          currentScreenRev={7}
+          currentGoalRev={2}
+          currentGuidanceRev={3}
+          onResult={onResult}
+          onClearLocal={vi.fn()}
+        />
+      );
+      expect(getByTestId("highlight-overlay")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(onResult).toHaveBeenCalledWith(
+          expect.objectContaining({
+            requestId: "req_retry_g0",
+            rendered: true,
+            reason: null,
+          })
+        );
+      });
+    } finally {
+      document.body.removeChild(container);
+    }
+  });
 });

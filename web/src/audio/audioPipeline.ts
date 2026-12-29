@@ -52,6 +52,18 @@ export class PlaybackGuard {
     return this.currentGen;
   }
 
+  /** Resets local generation to the specified baseline (default 0) and cancels active output. */
+  reset(gen = 0): void {
+    this.currentGen = Math.max(0, gen);
+    for (const fn of this.cancelListeners) {
+      try {
+        fn();
+      } catch {
+        // Never let a listener failure block other cancellations.
+      }
+    }
+  }
+
   /** Advances local generation and cancels all active audio/TTS output. */
   interrupt(): number {
     this.currentGen += 1;
@@ -614,9 +626,13 @@ export class SaathiAudioPipeline {
 
     // Never assign the receiver's current playbackGeneration to a framed packet.
     const packetGen = env.isLegacyRaw ? this.guard.generation : env.playbackGeneration;
-    if (!this.guard.isCurrent(packetGen)) {
+    if (packetGen < this.guard.generation) {
       this.stalePacketsRejected += 1;
       return false;
+    }
+    if (packetGen > this.guard.generation) {
+      this.stopAllOutput();
+      this.guard.syncServerGen(packetGen);
     }
 
     if (!env.isLegacyRaw) {
@@ -625,7 +641,12 @@ export class SaathiAudioPipeline {
         return false;
       }
 
-      if (liveState?.goalRev !== undefined && env.goalRevision !== liveState.goalRev) {
+      if (
+        liveState?.goalRev !== undefined &&
+        liveState.goalRev > 0 &&
+        env.goalRevision > 0 &&
+        env.goalRevision < liveState.goalRev
+      ) {
         this.stalePacketsRejected += 1;
         return false;
       }
@@ -641,6 +662,7 @@ export class SaathiAudioPipeline {
       if (
         !survivesScreenChange &&
         liveState?.screenRev !== undefined &&
+        env.sourceScreenVersion > 0 &&
         env.sourceScreenVersion < liveState.screenRev
       ) {
         this.stalePacketsRejected += 1;
@@ -719,12 +741,8 @@ export class SaathiAudioPipeline {
     src.connect(ctx.destination);
 
     const minStart = ctx.currentTime + TARGET_LEAD_MIN_MS / 1000;
-    const maxStart = ctx.currentTime + MAX_LEAD_BUFFER_MS / 1000;
-    const startAt = Math.min(maxStart, Math.max(minStart, this.nextPlayTime));
-    this.nextPlayTime = Math.min(
-      ctx.currentTime + MAX_LEAD_BUFFER_MS / 1000,
-      startAt + audioBuffer.duration
-    );
+    const startAt = Math.max(minStart, this.nextPlayTime);
+    this.nextPlayTime = startAt + audioBuffer.duration;
     this.activeSources.add(src);
     src.onended = () => {
       this.activeSources.delete(src);

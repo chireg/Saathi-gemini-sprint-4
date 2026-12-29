@@ -20,8 +20,21 @@ import { CaregiverSetupScreen } from "./components/screens/CaregiverSetupScreen"
 import { CompletionScreen } from "./components/screens/CompletionScreen";
 import { ConnectivityScreen } from "./components/screens/ConnectivityScreen";
 import { ErrorEmptyScreen } from "./components/screens/ErrorEmptyScreen";
-import { HomeScreen, type ExamplePrompt } from "./components/screens/HomeScreen";
-import { GlobeIcon, SaathiMark, SettingsIcon } from "./components/screens/Icons";
+import {
+  EVERYDAY_EXAMPLES,
+  type ExamplePrompt,
+} from "./components/screens/HomeScreen";
+import { LandingPage } from "./components/screens/LandingPage";
+import {
+  AlarmIcon,
+  BagIcon,
+  BluetoothIcon,
+  GlobeIcon,
+  ImageIcon,
+  SaathiMark,
+  SettingsIcon,
+  TextSizeIcon,
+} from "./components/screens/Icons";
 import { LanguageVoiceScreen } from "./components/screens/LanguageVoiceScreen";
 import { MultiAppPhone } from "./components/screens/MultiAppPhone";
 import { OnboardingScreen } from "./components/screens/OnboardingScreen";
@@ -67,17 +80,28 @@ import {
   type WebSocketLike,
 } from "./wsLifecycle";
 import {
+  DEMO_VISIBLE_APP_IDS,
   buildScreenObservation,
   createInitialMultiAppState,
+  getAppMeta,
   multiAppReducer,
   type MultiAppAction,
+  type MultiAppState,
 } from "./simulator/multiAppSimulator";
+
+const DEMO_QUICK_PHRASES = [
+  { label: "Turn on Bluetooth", text: "Turn on Bluetooth" },
+  { label: "Turn on Wi-Fi", text: "Turn on Wi-Fi" },
+  { label: "Add Honey to cart", text: "Add Forest Honey Jar to my cart" },
+  { label: "Switch to Hindi", text: "Switch to Hindi" },
+] as const;
 
 const CONTROLS_DEBOUNCE_MS = 120;
 const RECONNECT_DELAYS_MS = DEFAULT_RECONNECT_DELAYS_MS;
 const SESSION_TOKEN_STORAGE_KEY = "saathi.sessionToken";
 
 type OverlayView =
+  | "landing"
   | "home"
   | "settings"
   | "language_voice"
@@ -85,6 +109,17 @@ type OverlayView =
   | "permissions"
   | "privacy_preview"
   | "splash";
+
+function resolveInitialView(): OverlayView {
+  try {
+    if (window.location.hash === "#demo") return "home";
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "demo") return "home";
+  } catch {
+    // Ignore URL errors in non-browser environments.
+  }
+  return "landing";
+}
 
 function toGoalSpec(goal: GoalMessage | null): GoalSpec | null {
   if (!goal || !goal.confirmed) return null;
@@ -179,12 +214,12 @@ export const App: React.FC = () => {
   const [multiState, dispatchMulti] = useReducer(
     multiAppReducer,
     undefined,
-    createInitialMultiAppState
+    () => ({ ...createInitialMultiAppState(), activeApp: "settings" as const })
   );
 
-  const [activeView, setActiveView] = useState<OverlayView>("home");
+  const [activeView, setActiveView] = useState<OverlayView>(() => resolveInitialView());
   const [sessionActive, setSessionActive] = useState(false);
-  const [isConnecting, setIsConnecting] = useState(false);
+  const [, setIsConnecting] = useState(false);
   const [status, setStatus] = useState<SessionStatus>("disconnected");
   const [activeMode, setActiveMode] = useState<ActiveSessionMode | null>(null);
   const [micStatus, setMicStatus] = useState<MicStatus>("ready");
@@ -193,14 +228,16 @@ export const App: React.FC = () => {
     "idle" | "active" | "completed" | "clarify" | "stuck"
   >("idle");
   const [goal, setGoal] = useState<GoalMessage | null>(null);
+  const [v2GoalRev, setV2GoalRev] = useState(0);
   const [guidanceRev, setGuidanceRev] = useState(0);
+  const [v2GuidanceRev, setV2GuidanceRev] = useState(0);
   const [highlight, setHighlight] = useState<HighlightMessage | null>(null);
   const [v2Guidance, setV2Guidance] = useState<AgentGuidanceMessage | null>(null);
   const [highlightBox, setHighlightBox] = useState<RectBox | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [privacyActive, setPrivacyActive] = useState(false);
   const [completedSummary, setCompletedSummary] = useState<string | null>(null);
-  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [reconnecting, setReconnecting] = useState<ReconnectingState>({
     active: false,
     attempt: 0,
@@ -215,6 +252,7 @@ export const App: React.FC = () => {
   const connectionGenRef = useRef(0);
   const authTokenInitializedRef = useRef(false);
   const authTokenRef = useRef<string | null>(null);
+  const authRequiredRef = useRef(false);
   if (!authTokenInitializedRef.current) {
     authTokenInitializedRef.current = true;
     authTokenRef.current = loadInitialSessionToken();
@@ -228,11 +266,14 @@ export const App: React.FC = () => {
   const reconnectAttemptRef = useRef(0);
   const intentionalStopRef = useRef(false);
   const pendingTextRef = useRef<string | null>(null);
+  const pendingExampleRef = useRef<{ example: ExamplePrompt; nextState: MultiAppState } | null>(null);
 
   const clockStateRef = useRef(clockState);
   const multiStateRef = useRef(multiState);
   const goalRef = useRef(goal);
+  const v2GoalRevRef = useRef(v2GoalRev);
   const guidanceRevRef = useRef(guidanceRev);
+  const v2GuidanceRevRef = useRef(v2GuidanceRev);
   const localeRef = useRef(locale);
   const sessionActiveRef = useRef(sessionActive);
   const activeModeRef = useRef(activeMode);
@@ -244,7 +285,9 @@ export const App: React.FC = () => {
   clockStateRef.current = clockState;
   multiStateRef.current = multiState;
   goalRef.current = goal;
+  v2GoalRevRef.current = v2GoalRev;
   guidanceRevRef.current = guidanceRev;
+  v2GuidanceRevRef.current = v2GuidanceRev;
   localeRef.current = locale;
   sessionActiveRef.current = sessionActive;
   activeModeRef.current = activeMode;
@@ -303,14 +346,16 @@ export const App: React.FC = () => {
     let cancelled = false;
     const probeHealth = async () => {
       try {
-        const res = await fetch("/healthz", { cache: "no-store" });
+        let res = await fetch("/api/health", { cache: "no-store" });
+        if (!res.ok) {
+          res = await fetch("/healthz", { cache: "no-store" });
+        }
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { authRequired?: unknown };
-        if (
-          !cancelled &&
-          data?.authRequired === true &&
-          !authTokenRef.current?.trim()
-        ) {
+        if (cancelled) return;
+        const requiresAuth = data?.authRequired === true;
+        authRequiredRef.current = requiresAuth;
+        if (requiresAuth && !authTokenRef.current?.trim()) {
           setAuthRequiredReason("AUTH_REQUIRED");
           setAuthDialogOpen(true);
         }
@@ -537,7 +582,7 @@ export const App: React.FC = () => {
 
       switch (msg.type) {
         case "session_ready": {
-          pipelineRef.current?.guard.interrupt();
+          pipelineRef.current?.guard.reset(0);
           assistantTranscriptMergerRef.current.reset();
           wsLifecycleRef.current?.markSessionReady();
           reconnectAttemptRef.current = 0;
@@ -554,19 +599,74 @@ export const App: React.FC = () => {
           setStatus("listening");
           setErrorText(null);
           lastFingerprintRef.current = "";
-          sendControlsSnapshot(true);
+          setGuidanceRev(0);
+          guidanceRevRef.current = 0;
+          setV2GuidanceRev(0);
+          v2GuidanceRevRef.current = 0;
+
+          if (pendingExampleRef.current) {
+            const { example, nextState } = pendingExampleRef.current;
+            pendingExampleRef.current = null;
+            if (nextState.activeApp === "clock") {
+              sendControlsSnapshot(true);
+              sendJson({
+                type: "text_input",
+                text: example.prompt,
+                screenRev: clockStateRef.current.screenRev,
+                goalRev: goalRef.current?.goalRev ?? 0,
+              });
+            } else {
+              sendJson(
+                buildScreenObservation(nextState, v2GoalRevRef.current, v2GuidanceRevRef.current)
+              );
+              sendJson({
+                type: "task_intent",
+                intentText: example.prompt,
+                locale: localeRef.current,
+                screenVersion: nextState.screenVersion,
+                goalRev: v2GoalRevRef.current,
+              });
+            }
+          } else if (multiStateRef.current.activeApp !== "clock") {
+            sendJson(
+              buildScreenObservation(
+                multiStateRef.current,
+                v2GoalRevRef.current,
+                v2GuidanceRevRef.current
+              )
+            );
+          } else {
+            sendControlsSnapshot(true);
+          }
 
           pipelineRef.current?.start(msg.mode, localeRef.current).catch(() => undefined);
 
           if (pendingTextRef.current) {
             const textToSend = pendingTextRef.current;
             pendingTextRef.current = null;
-            sendJson({
-              type: "text_input",
-              text: textToSend,
-              screenRev: clockStateRef.current.screenRev,
-              goalRev: goalRef.current?.goalRev ?? 0,
-            });
+            if (multiStateRef.current.activeApp !== "clock") {
+              sendJson(
+                buildScreenObservation(
+                  multiStateRef.current,
+                  v2GoalRevRef.current,
+                  v2GuidanceRevRef.current
+                )
+              );
+              sendJson({
+                type: "task_intent",
+                intentText: textToSend,
+                locale: localeRef.current,
+                screenVersion: multiStateRef.current.screenVersion,
+                goalRev: v2GoalRevRef.current,
+              });
+            } else {
+              sendJson({
+                type: "text_input",
+                text: textToSend,
+                screenRev: clockStateRef.current.screenRev,
+                goalRev: goalRef.current?.goalRev ?? 0,
+              });
+            }
           }
           break;
         }
@@ -616,17 +716,39 @@ export const App: React.FC = () => {
           break;
         }
         case "agent_guidance": {
-          setGuidanceRev((prev) => {
-            const next = Math.max(prev, msg.guidanceRev);
-            guidanceRevRef.current = next;
-            return next;
-          });
+          if (multiStateRef.current.activeApp !== "clock") {
+            setV2GuidanceRev((prev) => {
+              const next = Math.max(prev, msg.guidanceRev);
+              v2GuidanceRevRef.current = next;
+              return next;
+            });
+          } else {
+            setGuidanceRev((prev) => {
+              const next = Math.max(prev, msg.guidanceRev);
+              guidanceRevRef.current = next;
+              return next;
+            });
+          }
           setV2Guidance(msg);
           setCaptionText(msg.spokenInstruction);
           setCaptionStatus(msg.clarificationNeeded ? "clarify" : "active");
           if (msg.safetyClassification === "privacy_blocked") {
             setPrivacyActive(true);
             setHighlight(null);
+          } else if (msg.targetElementId && !privacyActiveRef.current) {
+            setHighlight((prev) =>
+              prev && prev.controlId === msg.targetElementId && prev.screenRev === msg.screenVersion
+                ? prev
+                : {
+                    type: "highlight",
+                    requestId: `v2_${msg.screenVersion}_${msg.guidanceRev}_${msg.targetElementId}`,
+                    controlId: msg.targetElementId!,
+                    screenRev: msg.screenVersion,
+                    goalRev: v2GoalRevRef.current,
+                    guidanceRev: msg.guidanceRev,
+                    cueLabel: (msg.cueLabel || msg.recommendedAction || "Tap here").slice(0, 28),
+                  }
+            );
           }
           break;
         }
@@ -640,6 +762,10 @@ export const App: React.FC = () => {
         }
         case "highlight": {
           if (!privacyActiveRef.current) {
+            if (multiStateRef.current.activeApp !== "clock" && msg.goalRev >= 0) {
+              setV2GoalRev(msg.goalRev);
+              v2GoalRevRef.current = msg.goalRev;
+            }
             setHighlight(msg);
           }
           break;
@@ -647,11 +773,13 @@ export const App: React.FC = () => {
         case "clear_highlight": {
           setHighlight(null);
           setV2Guidance(null);
-          setGuidanceRev((prev) => {
-            const next = Math.max(prev, msg.guidanceRev);
-            guidanceRevRef.current = next;
-            return next;
-          });
+          if (multiStateRef.current.activeApp === "clock") {
+            setGuidanceRev((prev) => {
+              const next = Math.max(prev, msg.guidanceRev);
+              guidanceRevRef.current = next;
+              return next;
+            });
+          }
           if (shouldInterruptAudioForClearReason(msg.reason)) {
             pipelineRef.current?.guard.interrupt();
           }
@@ -787,6 +915,12 @@ export const App: React.FC = () => {
   }
 
   const connectAndStart = useCallback(async (isReconnect = false) => {
+    if (authRequiredRef.current && !authTokenRef.current?.trim()) {
+      setAuthRequiredReason("AUTH_REQUIRED");
+      setTokenInputError(null);
+      setAuthDialogOpen(true);
+      return;
+    }
     await wsLifecycleRef.current?.connectAndStart(isReconnect);
   }, []);
 
@@ -806,6 +940,13 @@ export const App: React.FC = () => {
     });
     setHighlight(null);
     setV2Guidance(null);
+    setV2GoalRev(0);
+    v2GoalRevRef.current = 0;
+    setGuidanceRev(0);
+    guidanceRevRef.current = 0;
+    setV2GuidanceRev(0);
+    v2GuidanceRevRef.current = 0;
+    pendingExampleRef.current = null;
     setPrivacyActive(false);
     assistantTranscriptMergerRef.current.reset();
     pipelineRef.current?.stop();
@@ -865,15 +1006,22 @@ export const App: React.FC = () => {
     if (activeModeRef.current) {
       pipelineRef.current?.start(activeModeRef.current, localeRef.current).catch(() => undefined);
     }
-    sendControlsSnapshot(true);
-  }, [connectAndStart, sendControlsSnapshot, sendJson]);
+    if (multiStateRef.current.activeApp !== "clock") {
+      sendScreenObservation(multiStateRef.current);
+    } else {
+      sendControlsSnapshot(true);
+    }
+  }, [connectAndStart, sendControlsSnapshot, sendJson, sendScreenObservation]);
 
   const handleRepeat = useCallback(() => {
+    const isClock = multiStateRef.current.activeApp === "clock";
     sendJson({
       type: "repeat",
-      screenRev: clockStateRef.current.screenRev,
-      goalRev: goalRef.current?.goalRev ?? 0,
-      guidanceRev: guidanceRevRef.current,
+      screenRev: isClock
+        ? clockStateRef.current.screenRev
+        : multiStateRef.current.screenVersion,
+      goalRev: isClock ? (goalRef.current?.goalRev ?? 0) : v2GoalRevRef.current,
+      guidanceRev: isClock ? guidanceRevRef.current : v2GuidanceRevRef.current,
     });
   }, [sendJson]);
 
@@ -902,42 +1050,75 @@ export const App: React.FC = () => {
         return;
       }
       interruptAndClear("barge_in");
-      sendJson({
-        type: "text_input",
-        text,
-        screenRev: clockStateRef.current.screenRev,
-        goalRev: goalRef.current?.goalRev ?? 0,
-      });
+      if (multiStateRef.current.activeApp !== "clock") {
+        sendScreenObservation(multiStateRef.current);
+        sendJson({
+          type: "task_intent",
+          intentText: text,
+          locale: localeRef.current,
+          screenVersion: multiStateRef.current.screenVersion,
+          goalRev: v2GoalRevRef.current,
+        });
+      } else {
+        sendJson({
+          type: "text_input",
+          text,
+          screenRev: clockStateRef.current.screenRev,
+          goalRev: goalRef.current?.goalRev ?? 0,
+        });
+      }
     },
-    [connectAndStart, interruptAndClear, sendJson]
+    [connectAndStart, interruptAndClear, sendJson, sendScreenObservation]
   );
 
   const handlePickExample = useCallback(
     (example: ExamplePrompt) => {
+      pipelineRef.current?.unlockPlayback();
+      setErrorText(null);
+      setCompletedSummary(null);
+      setHighlight(null);
+      setV2Guidance(null);
+
+      let next = multiAppReducer(multiStateRef.current, { type: "SWITCH_APP", app: example.app });
       dispatchMulti({ type: "SWITCH_APP", app: example.app });
-      if (example.app === "settings" && example.id === "ex_text_size") {
-        dispatchMulti({ type: "OPEN_DISPLAY_SETTINGS", open: true });
-      }
-      if (example.app === "settings" && example.id === "ex_bluetooth") {
+      if (example.app === "settings" && (example.id === "ex_text_size" || example.id === "ex_bluetooth")) {
+        next = multiAppReducer(next, { type: "OPEN_DISPLAY_SETTINGS", open: false });
         dispatchMulti({ type: "OPEN_DISPLAY_SETTINGS", open: false });
       }
+      multiStateRef.current = next;
+
       setCaptionText(
         example.app === "clock"
           ? "Ready to help set your morning alarm."
           : `Opened ${example.app.charAt(0).toUpperCase() + example.app.slice(1)}. Ready for "${example.label}".`
       );
       setCaptionStatus("active");
+
       if (sessionActiveRef.current) {
-        sendJson({
-          type: "task_intent",
-          intentText: example.prompt,
-          locale: localeRef.current,
-          screenVersion: multiStateRef.current.screenVersion + 1,
-          goalRev: goalRef.current?.goalRev ?? 0,
-        });
+        if (example.app === "clock") {
+          sendControlsSnapshot(true);
+          sendJson({
+            type: "text_input",
+            text: example.prompt,
+            screenRev: clockStateRef.current.screenRev,
+            goalRev: goalRef.current?.goalRev ?? 0,
+          });
+        } else {
+          sendScreenObservation(next);
+          sendJson({
+            type: "task_intent",
+            intentText: example.prompt,
+            locale: localeRef.current,
+            screenVersion: next.screenVersion,
+            goalRev: v2GoalRevRef.current,
+          });
+        }
+      } else {
+        pendingExampleRef.current = { example, nextState: next };
+        connectAndStart(false).catch(() => undefined);
       }
     },
-    [sendJson]
+    [connectAndStart, sendControlsSnapshot, sendJson, sendScreenObservation]
   );
 
   const handleClockAction = useCallback(
@@ -960,12 +1141,17 @@ export const App: React.FC = () => {
       setV2Guidance(null);
       setHighlight(null);
       const next = multiAppReducer(multiStateRef.current, action);
+      multiStateRef.current = next;
       dispatchMulti(action);
 
       if (action.type === "SWITCH_APP") {
-        // Always clear stale simulated guidance when switching apps
+        // Always clear stale simulated guidance and reset revisions when switching apps
         setCaptionText("");
         setCaptionStatus("idle");
+        setGuidanceRev(0);
+        guidanceRevRef.current = 0;
+        setV2GuidanceRev(0);
+        v2GuidanceRevRef.current = 0;
         if (action.app === "banking") {
           enterPrivacyMode("sensitive_banking_screen");
           sendScreenObservation(next);
@@ -990,15 +1176,26 @@ export const App: React.FC = () => {
       }
 
       if (sessionActiveRef.current) {
-        sendScreenObservation(next);
+        if (action.type === "SWITCH_APP" && action.app === "clock") {
+          sendControlsSnapshot(true);
+        } else {
+          sendScreenObservation(next);
+        }
       }
     },
-    [enterPrivacyMode, sendScreenObservation]
+    [enterPrivacyMode, sendControlsSnapshot, sendScreenObservation]
   );
 
   const handleResetDemo = useCallback(() => {
     setHighlight(null);
     setV2Guidance(null);
+    setV2GoalRev(0);
+    v2GoalRevRef.current = 0;
+    setGuidanceRev(0);
+    guidanceRevRef.current = 0;
+    setV2GuidanceRev(0);
+    v2GuidanceRevRef.current = 0;
+    pendingExampleRef.current = null;
     setPrivacyActive(false);
     setCompletedSummary(null);
     lastFingerprintRef.current = "";
@@ -1032,11 +1229,19 @@ export const App: React.FC = () => {
   const handleHighlightResult = useCallback(
     (result: HighlightResultMessage) => {
       if (result.rendered) {
-        setGuidanceRev((prev) => {
-          const next = Math.max(prev, result.guidanceRev);
-          guidanceRevRef.current = next;
-          return next;
-        });
+        if (multiStateRef.current.activeApp !== "clock") {
+          setV2GuidanceRev((prev) => {
+            const next = Math.max(prev, result.guidanceRev);
+            v2GuidanceRevRef.current = next;
+            return next;
+          });
+        } else {
+          setGuidanceRev((prev) => {
+            const next = Math.max(prev, result.guidanceRev);
+            guidanceRevRef.current = next;
+            return next;
+          });
+        }
       }
       sendJson(result);
     },
@@ -1088,6 +1293,25 @@ export const App: React.FC = () => {
           </div>
 
           <div className="header-controls">
+            <nav className="header-nav-pills" aria-label="Primary navigation">
+              <button
+                type="button"
+                className={`header-nav-pill ${activeView === "landing" ? "is-active" : ""}`}
+                onClick={() => setActiveView("landing")}
+                data-testid="nav-landing-btn"
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                className={`header-nav-pill ${activeView === "home" ? "is-active" : ""}`}
+                onClick={() => setActiveView("home")}
+                data-testid="nav-demo-btn"
+              >
+                Live Demo
+              </button>
+            </nav>
+
             <div className="header-lang-wrap">
               <label htmlFor="saathi-locale-select" className="sr-only">
                 {strings.languageLabel}
@@ -1177,6 +1401,16 @@ export const App: React.FC = () => {
           </div>
         )}
       </header>
+
+      {activeView === "landing" && (
+        <LandingPage
+          onLaunchDemo={() => setActiveView("home")}
+          onTryExample={(example) => {
+            setActiveView("home");
+            handlePickExample(example);
+          }}
+        />
+      )}
 
       {activeView === "splash" && (
         <main className="single-screen-wrap">
@@ -1302,25 +1536,56 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {!showOnboarding && (
-            <div className="home-hero-wrap">
-              <HomeScreen
-                sessionActive={sessionActive}
-                startLabel={sessionActive ? strings.states[status] : strings.startGuidance}
-                statusLabel={
-                  isConnecting
-                    ? "Connecting..."
-                    : sessionActive
-                      ? strings.states[status]
-                      : "Ready when you are"
-                }
-                skyState={currentSkyState}
-                loading={isConnecting}
-                onStartAssistance={sessionActive ? handleResume : handleStart}
-                onPickExample={handlePickExample}
-              />
-            </div>
-          )}
+          <div className="demo-disclaimer-banner" role="note" data-testid="web-demo-disclaimer">
+            <span>
+              <strong>Note:</strong> This browser demo is slightly buggy because it reuses
+              screen-guidance code built for our native Android app. For the smoothest
+              experience, watch the{" "}
+              <button
+                type="button"
+                className="demo-inline-link"
+                onClick={() => {
+                  setActiveView("landing");
+                  window.setTimeout(() => {
+                    document
+                      .getElementById("saathi-video-section")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }, 50);
+                }}
+              >
+                video walkthrough
+              </button>{" "}
+              or try the Android app.
+            </span>
+          </div>
+
+          <div className="demo-quick-bar" role="group" aria-label="Quick-try tasks">
+            <span className="demo-quick-label">Quick try:</span>
+            {EVERYDAY_EXAMPLES.map((example) => (
+              <button
+                key={example.id}
+                type="button"
+                className="example-chip demo-quick-chip"
+                onClick={() => handlePickExample(example)}
+                data-testid={`example-chip-${example.id}`}
+              >
+                <span className="example-chip-icon" aria-hidden="true">
+                  {example.icon === "bluetooth" ? (
+                    <BluetoothIcon size={16} />
+                  ) : example.icon === "text" ? (
+                    <TextSizeIcon size={16} />
+                  ) : example.icon === "alarm" ? (
+                    <AlarmIcon size={16} />
+                  ) : example.icon === "shopping" ? (
+                    <BagIcon size={16} />
+                  ) : (
+                    <ImageIcon size={16} />
+                  )}
+                </span>
+                <span>{example.label}</span>
+              </button>
+            ))}
+          </div>
 
           <main className="workspace-grid">
             <div className="clock-stage">
@@ -1332,6 +1597,7 @@ export const App: React.FC = () => {
                 onClockAction={handleClockAction}
                 onResumeFromPrivacy={resumeFromPrivacy}
                 highlightedElementId={v2Guidance?.targetElementId ?? null}
+                visibleAppIds={DEMO_VISIBLE_APP_IDS}
               />
             </div>
 
@@ -1346,7 +1612,11 @@ export const App: React.FC = () => {
               errorText={errorText}
               reconnecting={reconnecting}
               privacyActive={privacyActive}
-              demoteStartCta={!showOnboarding && activeView === "home"}
+              showVisualizer={true}
+              showClockGoalBox={multiState.activeApp === "clock"}
+              quickPhrases={
+                multiState.activeApp === "clock" ? undefined : DEMO_QUICK_PHRASES
+              }
               onStart={handleStart}
               onPause={handlePause}
               onStop={handleStop}
@@ -1373,34 +1643,48 @@ export const App: React.FC = () => {
 
       <HighlightOverlay
         highlight={highlight}
-        activeAppId={WEB_SIM_APP_ID}
-        currentScreenRev={clockState.screenRev}
-        currentGoalRev={goal?.goalRev ?? 0}
-        currentGuidanceRev={guidanceRev}
+        activeAppId={
+          multiState.activeApp === "clock"
+            ? WEB_SIM_APP_ID
+            : getAppMeta(multiState.activeApp).packageName
+        }
+        currentScreenRev={
+          multiState.activeApp === "clock"
+            ? clockState.screenRev
+            : multiState.screenVersion
+        }
+        currentGoalRev={
+          multiState.activeApp === "clock" ? (goal?.goalRev ?? 0) : v2GoalRev
+        }
+        currentGuidanceRev={
+          multiState.activeApp === "clock" ? guidanceRev : v2GuidanceRev
+        }
         onResult={handleHighlightResult}
         onClearLocal={() => setHighlight(null)}
         onBoxChange={setHighlightBox}
       />
 
-      <FloatingAssistant
-        sessionActive={sessionActive}
-        status={status}
-        strings={strings}
-        targetRect={highlightBox}
-        privacyActive={privacyActive}
-        onStart={handleStart}
-        onPause={handlePause}
-        onResume={handleResume}
-        onRepeat={handleRepeat}
-        onTogglePrivacy={() => {
-          if (privacyActive) {
-            resumeFromPrivacy();
-          } else {
-            enterPrivacyMode("user_manual_privacy");
-          }
-        }}
-        onStop={handleStop}
-      />
+      {sessionActive && (
+        <FloatingAssistant
+          sessionActive={sessionActive}
+          status={status}
+          strings={strings}
+          targetRect={highlightBox}
+          privacyActive={privacyActive}
+          onStart={handleStart}
+          onPause={handlePause}
+          onResume={handleResume}
+          onRepeat={handleRepeat}
+          onTogglePrivacy={() => {
+            if (privacyActive) {
+              resumeFromPrivacy();
+            } else {
+              enterPrivacyMode("user_manual_privacy");
+            }
+          }}
+          onStop={handleStop}
+        />
+      )}
 
       <Dialog
         open={authDialogOpen}

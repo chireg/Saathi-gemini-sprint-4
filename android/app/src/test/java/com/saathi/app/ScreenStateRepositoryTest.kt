@@ -181,4 +181,49 @@ class ScreenStateRepositoryTest {
         assertEquals(2L, diag.responsesRejectedStale)
         assertEquals(500L, diag.observationAgeMs)
     }
+
+    @Test
+    fun selectTargetWindowSelectsSelfAppActivityWhileIgnoringSelfOverlayAndPreferringThirdParty() {
+        val selfOverlay = WindowCandidate(
+            windowId = 10,
+            type = ScreenStateRepository.WINDOW_TYPE_ACCESSIBILITY_OVERLAY,
+            packageName = "com.saathi.app",
+            layer = 100,
+            isActive = true,
+            isFocused = true,
+            hasRoot = true,
+        )
+        val selfActivity = WindowCandidate(
+            windowId = 11,
+            type = ScreenStateRepository.WINDOW_TYPE_APPLICATION,
+            packageName = "com.saathi.app",
+            layer = 10,
+            isActive = true,
+            isFocused = true,
+            hasRoot = true,
+        )
+        val onlySelf = ScreenStateRepository.selectTargetWindow(
+            candidates = listOf(selfOverlay, selfActivity),
+            selfPackageName = "com.saathi.app",
+        )
+        assertEquals(11, onlySelf.selected?.windowId)
+        assertEquals("com.saathi.app", onlySelf.selected?.packageName)
+
+        // When a third-party app ties on focus/active (e.g. split-screen), third-party wins.
+        val thirdParty = WindowCandidate(
+            windowId = 12,
+            type = ScreenStateRepository.WINDOW_TYPE_APPLICATION,
+            packageName = "com.example.maps",
+            layer = 5,
+            isActive = true,
+            isFocused = true,
+            hasRoot = true,
+        )
+        val tieResult = ScreenStateRepository.selectTargetWindow(
+            candidates = listOf(selfOverlay, selfActivity, thirdParty),
+            selfPackageName = "com.saathi.app",
+        )
+        assertEquals(12, tieResult.selected?.windowId)
+        assertEquals("com.example.maps", tieResult.selected?.packageName)
+    }
 }

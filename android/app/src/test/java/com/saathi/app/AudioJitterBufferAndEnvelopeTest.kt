@@ -393,4 +393,19 @@ class AudioJitterBufferAndEnvelopeTest {
         assertEquals(0, buffer.bufferedPacketCount())
         assertEquals(1L, buffer.cancelledUtterances)
     }
+
+    @Test
+    fun acceptsNewerServerGoalRevisionAndRejectsOlderGoalRevision() {
+        val buffer = AdaptiveJitterBuffer(elapsedMsProvider = { 1_000L })
+        val live = PlaybackLiveState(activePlaybackGen = 2, activeGoalRev = 1, activeScreenRev = 3)
+
+        val newerGoal = envelope(playbackGen = 2, seq = 0, goalRev = 2, screenRev = 3, narrationId = "nar_g2")
+        assertTrue(buffer.enqueue(newerGoal, live).accepted)
+
+        val staleGoalLive = live.copy(activeGoalRev = 2)
+        val olderGoal = envelope(playbackGen = 2, seq = 0, goalRev = 1, screenRev = 3, narrationId = "nar_g1")
+        val rejected = buffer.enqueue(olderGoal, staleGoalLive)
+        assertFalse(rejected.accepted)
+        assertEquals("stale_goal_rev", rejected.reason)
+    }
 }

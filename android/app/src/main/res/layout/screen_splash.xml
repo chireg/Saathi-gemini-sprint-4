@@ -17,10 +17,10 @@
         android:paddingEnd="@dimen/content_padding_h"
         android:paddingBottom="@dimen/space_8">
 
-        <com.saathi.app.ui.LiquidGlassOrbView
-            android:id="@+id/splashOrb"
-            android:layout_width="@dimen/orb_splash"
-            android:layout_height="@dimen/orb_splash"
+        <com.saathi.app.ui.SaathiPebbleLogoView
+            android:id="@+id/splashLogo"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
             android:contentDescription="@string/app_name" />
 
         <TextView

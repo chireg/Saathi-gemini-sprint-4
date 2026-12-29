@@ -6,95 +6,65 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Friendly Companion mark centered inside 66dp adaptive-icon safe zone (x:25.1..82.9, y:31.1..76.9) -->
+    <!-- Voice Pebble mark centered cleanly inside 66dp adaptive-icon safe zone -->
     <group
-        android:translateX="18.85"
-        android:translateY="20.72"
-        android:scaleX="1.04"
-        android:scaleY="1.04">
+        android:translateX="18.8"
+        android:translateY="18.8"
+        android:scaleX="1.10"
+        android:scaleY="1.10">
 
-        <!-- Frosted Aqua side-wave companion accent -->
+        <!-- Soft aqua acoustic echo curve behind ribbon -->
         <path
-            android:pathData="M51.5,22 C54.6,25.4 56,28.6 56,32 C56,35.4 54.6,38.6 51.5,42"
-            android:strokeWidth="4.2"
-            android:strokeLineCap="round">
-            <aapt:attr name="android:strokeColor">
-                <gradient
-                    android:type="linear"
-                    android:startX="48"
-                    android:startY="16"
-                    android:endX="58"
-                    android:endY="48">
-                    <item android:offset="0" android:color="#FF66C7BF" />
-                    <item android:offset="1" android:color="#FF2AA89B" />
-                </gradient>
-            </aapt:attr>
-        </path>
-
-        <path
-            android:pathData="M56.8,18 C60.2,22.2 61.6,27 61.6,32 C61.6,37 60.2,41.8 56.8,46"
+            android:pathData="M18,39 C21,43 27,45 32,45 C40,45 45,40 45,34"
             android:strokeWidth="3"
-            android:strokeColor="#FF66C7BF"
+            android:strokeColor="#FF2AA89B"
             android:strokeAlpha="0.52"
             android:strokeLineCap="round" />
 
-        <!-- Rounded squircle companion head (elevated contrast against launcher background) -->
+        <!-- Sculpted continuous white S-wave voice ribbon -->
         <path
-            android:pathData="M22,10 H33 A16,16 0 0,1 49,26 V38 A16,16 0 0,1 33,54 H22 A16,16 0 0,1 6,38 V26 A16,16 0 0,1 22,10 Z"
-            android:strokeWidth="1.6"
-            android:strokeColor="#FF66C7BF"
-            android:strokeAlpha="0.58">
-            <aapt:attr name="android:fillColor">
+            android:pathData="M40.5,19.5 C37.2,16.5 31.2,15.6 26.2,17.8 C21.2,20 19.8,25.4 23.6,28.9 C27.2,32.2 36.8,31.2 40.4,34.8 C44.2,38.6 42.4,44.6 36.8,47 C31.2,49.4 24.4,47.8 20.8,43.8"
+            android:strokeWidth="6.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
                 <gradient
                     android:type="linear"
-                    android:startX="8"
-                    android:startY="8"
-                    android:endX="52"
-                    android:endY="56">
-                    <item android:offset="0" android:color="#FF198580" />
-                    <item android:offset="1" android:color="#FF0B4A49" />
+                    android:startX="18"
+                    android:startY="16"
+                    android:endX="46"
+                    android:endY="48">
+                    <item android:offset="0" android:color="#FFFFFFFF" />
+                    <item android:offset="1" android:color="#FFDDF4F1" />
                 </gradient>
             </aapt:attr>
         </path>
 
-        <!-- Top frosted glass sheen -->
+        <!-- Warm Amber acoustic pulse halo -->
         <path
-            android:pathData="M16,14.5 H39"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeAlpha="0.34"
-            android:strokeWidth="2"
-            android:strokeLineCap="round" />
+            android:pathData="M44.2,11.3 A8.2,8.2 0 1,0 44.2,27.7 A8.2,8.2 0 1,0 44.2,11.3 Z"
+            android:fillColor="#FFF5B041"
+            android:fillAlpha="0.30" />
 
-        <!-- Calm friendly smiling curved eyes -->
-        <path
-            android:pathData="M16.5,29 C17.8,25.6 22.2,25.6 23.5,29"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="3.4"
-            android:strokeLineCap="round" />
-
-        <path
-            android:pathData="M31.5,29 C32.8,25.6 37.2,25.6 38.5,29"
-            android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="3.4"
-            android:strokeLineCap="round" />
-
-        <!-- Warm glowing Amber gentle smile arc -->
-        <path
-            android:pathData="M19.5,37.5 C22.4,42.2 32.6,42.2 35.5,37.5"
-            android:strokeWidth="3.8"
-            android:strokeLineCap="round">
-            <aapt:attr name="android:strokeColor">
+        <!-- Warm Amber acoustic pulse dot -->
+        <path android:pathData="M44.2,14.7 A4.8,4.8 0 1,0 44.2,24.3 A4.8,4.8 0 1,0 44.2,14.7 Z">
+            <aapt:attr name="android:fillColor">
                 <gradient
-                    android:type="linear"
-                    android:startX="20"
-                    android:startY="36"
-                    android:endX="40"
-                    android:endY="44">
+                    android:type="radial"
+                    android:centerX="42.76"
+                    android:centerY="18.06"
+                    android:gradientRadius="6.24">
                     <item android:offset="0" android:color="#FFFDE68A" />
-                    <item android:offset="0.55" android:color="#FFF5B041" />
+                    <item android:offset="0.6" android:color="#FFF5B041" />
                     <item android:offset="1" android:color="#FFD97706" />
                 </gradient>
             </aapt:attr>
         </path>
+
+        <!-- Crisp white specular glint -->
+        <path
+            android:pathData="M42.8,16.7 A1.4,1.4 0 1,0 42.8,19.5 A1.4,1.4 0 1,0 42.8,16.7 Z"
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0.82" />
     </group>
 </vector>

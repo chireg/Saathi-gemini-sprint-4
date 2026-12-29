@@ -203,6 +203,20 @@ object AutoActionSafetyGuard {
         "revolut",
     )
 
+    private val SELF_SESSION_CONTROL_IDS: Set<String> = setOf(
+        "stopbutton",
+        "pausebutton",
+        "liveprivacybutton",
+        "endsessionbutton",
+        "overlaystopbutton",
+    )
+
+    private val SELF_SESSION_CONTROL_LABELS: Set<String> = setOf(
+        "stop",
+        "end session",
+        "pause",
+    )
+
     fun isCautionLabel(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val trimmed = raw.trim()
@@ -315,6 +329,21 @@ object AutoActionSafetyGuard {
                 }
                 val found = resolved as SharedTargetResult.Resolved
                 val el = found.element
+                if (universalSnapshot?.observation?.appPackage == "com.saathi.app" &&
+                    (actionMsg.action == ActionKind.TAP ||
+                        actionMsg.action == ActionKind.LONG_PRESS ||
+                        actionMsg.action == ActionKind.TYPE_TEXT)
+                ) {
+                    val resIdLower = el.resourceId?.trim()?.lowercase(Locale.ROOT)
+                    val labelLower = (el.text?.takeIf { it.isNotBlank() } ?: el.contentDescription)
+                        ?.trim()
+                        ?.lowercase(Locale.ROOT)
+                    if ((resIdLower != null && resIdLower in SELF_SESSION_CONTROL_IDS) ||
+                        (labelLower != null && labelLower in SELF_SESSION_CONTROL_LABELS)
+                    ) {
+                        return ActionValidation.Blocked("self_session_control_protected")
+                    }
+                }
                 if (isCautionLabel(el.text) ||
                     isCautionLabel(el.contentDescription) ||
                     isCautionResourceId(el.resourceId)

@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -64,8 +65,12 @@ class LiquidGlassOrbView @JvmOverloads constructor(
 
     // Resolved theme colors (updated via refreshTheme)
     private var colorPrimary: Int = 0
+    private var colorOnPrimaryContainer: Int = 0
     private var colorAmber: Int = 0
+    private var colorOnAmberContainer: Int = 0
     private var colorSuccess: Int = 0
+    private var colorOnSuccessContainer: Int = 0
+    private var colorOnPrivacyContainer: Int = 0
     private var colorInkPrimary: Int = 0
     private var colorDomeCenter: Int = 0
     private var colorDomeEdge: Int = 0
@@ -96,6 +101,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
     private var ripplePhase: Float = 0f
     private var wavePhase: Float = 0f
     private var sheenAngleDeg: Float = 0f
+    private var domeSheenPhase: Float = 0f
     private var loadingPulsePhase: Float = 0f
 
     // Cached motion speeds (primitive fields, zero per-frame allocations)
@@ -124,6 +130,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         strokeCap = Paint.Cap.ROUND
     }
     private val loadingSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val domeSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val orbitArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -138,8 +145,10 @@ class LiquidGlassOrbView @JvmOverloads constructor(
     // Preallocated shaders & matrices (rebuilt only on size/state/theme change)
     private var rimSweepShader: SweepGradient? = null
     private var sheenSweepShader: SweepGradient? = null
+    private var domeSheenShader: LinearGradient? = null
     private val rimMatrix = Matrix()
     private val sheenMatrix = Matrix()
+    private val domeSheenMatrix = Matrix()
 
     // Preallocated paths, rects & sample buffers (zero allocations in onDraw)
     private val domePath = Path()
@@ -224,8 +233,12 @@ class LiquidGlassOrbView @JvmOverloads constructor(
     /** Reloads all theme color tokens and invalidates precomputed shaders. */
     fun refreshTheme() {
         colorPrimary = ContextCompat.getColor(context, R.color.token_primary)
+        colorOnPrimaryContainer = ContextCompat.getColor(context, R.color.token_on_primary_container)
         colorAmber = ContextCompat.getColor(context, R.color.token_highlight_amber)
+        colorOnAmberContainer = ContextCompat.getColor(context, R.color.token_on_amber_container)
         colorSuccess = ContextCompat.getColor(context, R.color.token_success)
+        colorOnSuccessContainer = ContextCompat.getColor(context, R.color.token_on_success_container)
+        colorOnPrivacyContainer = ContextCompat.getColor(context, R.color.token_on_privacy_container)
         colorInkPrimary = ContextCompat.getColor(context, R.color.token_ink_primary)
         colorDomeCenter = ContextCompat.getColor(context, R.color.token_glass_dome_center)
         colorDomeEdge = ContextCompat.getColor(context, R.color.token_glass_dome_edge)
@@ -344,6 +357,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         ripplePhase = 0f
         wavePhase = 0f
         sheenAngleDeg = 0f
+        domeSheenPhase = 0f
         loadingPulsePhase = 0f
     }
 
@@ -368,7 +382,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
                 rimSpeedDeg = 52f
                 rippleSpeed = 0.72f
                 breathSpeed = 1.25f
-                waveSpeed = 0f
+                waveSpeed = 1.65f
             }
             orbState == OrbState.UNDERSTANDING -> {
                 wobbleSpeed = 0.95f
@@ -416,6 +430,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         ripplePhase = (ripplePhase + delta * rippleSpeed) % 1f
         wavePhase = (wavePhase + delta * TWO_PI_F * waveSpeed) % TWO_PI_F
         sheenAngleDeg = (sheenAngleDeg + delta * 145f) % 360f
+        domeSheenPhase = (domeSheenPhase + delta * (BASE_LOOP_MS.toFloat() / 6800f)) % 1f
         loadingPulsePhase = (loadingPulsePhase + delta * TWO_PI_F * 1.1f) % TWO_PI_F
     }
 
@@ -602,6 +617,21 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         )
         sheenSweepShader = sheenShader
         loadingSheenPaint.shader = sheenShader
+
+        // Layer 4d: Continuous diagonal liquid-glass sheen sweep (6.8s cycle matching browser .halo-outer::after)
+        val bandHalf = domeR * 0.48f
+        val dSheen = LinearGradient(
+            -bandHalf, 0f, bandHalf, 0f,
+            intArrayOf(
+                withAlpha(Color.WHITE, 0),
+                withAlpha(Color.WHITE, 108),
+                withAlpha(Color.WHITE, 0),
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        domeSheenShader = dSheen
+        domeSheenPaint.shader = dSheen
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -630,7 +660,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
 
         // Layer 4: Organic morphing liquid-glass dome with pearlescent fill & specular glint
         buildDomePath(effectiveDomeR, motionOn)
-        drawLiquidGlassDome(canvas, effectiveDomeR)
+        drawLiquidGlassDome(canvas, effectiveDomeR, motionOn)
 
         // Layer 3b: Rotating conic SweepGradient specular refraction bevel rim hugging dome contour
         drawRefractionRim(canvas, motionOn)
@@ -819,7 +849,7 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         domePath.close()
     }
 
-    private fun drawLiquidGlassDome(canvas: Canvas, currentDomeR: Float) {
+    private fun drawLiquidGlassDome(canvas: Canvas, currentDomeR: Float, motionOn: Boolean) {
         // Pearlescent frosted dome fill
         canvas.drawPath(domePath, domeFillPaint)
 
@@ -865,6 +895,22 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         )
         bounceGlintPaint.alpha = 255
 
+        // Diagonal sweeping glass sheen matching browser `.halo-outer::after` (6.8s cycle)
+        if (motionOn && !isLoading && domeSheenShader != null && domeSheenPhase < 0.42f) {
+            val sweepProgress = domeSheenPhase / 0.42f
+            val sweepX = cx - currentDomeR * 1.9f + sweepProgress * (currentDomeR * 3.8f)
+            domeSheenMatrix.setRotate(22f, 0f, 0f)
+            domeSheenMatrix.postTranslate(sweepX, cy)
+            domeSheenShader?.setLocalMatrix(domeSheenMatrix)
+            canvas.drawRect(
+                cx - currentDomeR * 1.15f,
+                cy - currentDomeR * 1.15f,
+                cx + currentDomeR * 1.15f,
+                cy + currentDomeR * 1.15f,
+                domeSheenPaint,
+            )
+        }
+
         canvas.restore()
 
         // Crisp delicate glass edge hairline
@@ -901,16 +947,23 @@ class LiquidGlassOrbView @JvmOverloads constructor(
         val unit = currentDomeR * 0.36f
         val strokeW = (unit * 0.21f).coerceAtLeast(minGlyphStrokePx)
         glyphStrokePaint.strokeWidth = strokeW
-        glyphFillPaint.color = colorInkPrimary
-        glyphStrokePaint.color = colorInkPrimary
+        val glyphColor = when (orbState) {
+            OrbState.LISTENING -> colorOnPrimaryContainer
+            OrbState.SPEAKING -> colorOnAmberContainer
+            OrbState.COMPLETED -> colorOnSuccessContainer
+            OrbState.PRIVACY_MODE -> colorOnPrivacyContainer
+            else -> colorInkPrimary
+        }
+        glyphFillPaint.color = glyphColor
+        glyphStrokePaint.color = glyphColor
 
         val glyphAlpha = if (isLoading) 150 else 255
         glyphFillPaint.alpha = glyphAlpha
         glyphStrokePaint.alpha = glyphAlpha
 
         when (orbState) {
-            OrbState.IDLE, OrbState.LISTENING -> drawMicrophoneGlyph(canvas, unit, motionOn)
-            OrbState.SPEAKING -> drawWaveformGlyph(canvas, unit, motionOn)
+            OrbState.IDLE -> drawMicrophoneGlyph(canvas, unit, motionOn)
+            OrbState.LISTENING, OrbState.SPEAKING -> drawWaveformGlyph(canvas, unit, motionOn)
             OrbState.UNDERSTANDING -> drawOrbitGlyph(canvas, unit, dualArc = false, motionOn = motionOn)
             OrbState.RECONNECTING -> drawOrbitGlyph(canvas, unit, dualArc = true, motionOn = motionOn)
             OrbState.PRIVACY_MODE -> drawShieldGlyph(canvas, unit)

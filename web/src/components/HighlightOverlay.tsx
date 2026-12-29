@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { WEB_SIM_APP_ID, type HighlightMessage, type HighlightResultMessage } from "../protocol";
+import { type HighlightMessage, type HighlightResultMessage } from "../protocol";
 import type { RectBox } from "./floatingPosition";
 
 interface HighlightOverlayProps {
@@ -115,8 +115,8 @@ export const HighlightOverlay: React.FC<HighlightOverlayProps> = ({
       return;
     }
 
-    // Re-check appId and exact revisions before drawing anything.
-    if (activeAppId !== WEB_SIM_APP_ID) {
+    // Re-check active appId and exact revisions before drawing anything.
+    if (!activeAppId) {
       setBox(null);
       emitOnce(highlight, false, "wrong_app");
       return;
@@ -126,12 +126,16 @@ export const HighlightOverlay: React.FC<HighlightOverlayProps> = ({
       emitOnce(highlight, false, "stale_screen_rev");
       return;
     }
-    if (highlight.goalRev !== currentGoalRev) {
+    if (currentGoalRev > 0 && highlight.goalRev !== currentGoalRev) {
       setBox(null);
       emitOnce(highlight, false, "stale_goal_rev");
       return;
     }
-    if (currentGuidanceRev > 0 && highlight.guidanceRev < currentGuidanceRev) {
+    if (
+      currentGuidanceRev > 0 &&
+      highlight.guidanceRev > 0 &&
+      highlight.guidanceRev < currentGuidanceRev
+    ) {
       setBox(null);
       emitOnce(highlight, false, "stale_guidance_rev");
       return;
@@ -145,7 +149,7 @@ export const HighlightOverlay: React.FC<HighlightOverlayProps> = ({
     }
 
     const hostApp = el.closest("[data-saathi-app]")?.getAttribute("data-saathi-app");
-    if (hostApp !== WEB_SIM_APP_ID) {
+    if (hostApp !== activeAppId) {
       setBox(null);
       emitOnce(highlight, false, "wrong_app_container");
       return;
@@ -206,10 +210,19 @@ export const HighlightOverlay: React.FC<HighlightOverlayProps> = ({
 
   useEffect(() => {
     if (!highlight || !box || box.requestId !== highlight.requestId) return;
-    const raf = window.requestAnimationFrame(() => {
+    let done = false;
+    const report = () => {
+      if (done) return;
+      done = true;
       emitOnce(highlight, true, null);
-    });
-    return () => window.cancelAnimationFrame(raf);
+    };
+    const raf = window.requestAnimationFrame(report);
+    const timer = window.setTimeout(report, 60);
+    return () => {
+      done = true;
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
   }, [highlight, box, emitOnce]);
 
   // Reposition on resize/scroll or clear if target vanishes.

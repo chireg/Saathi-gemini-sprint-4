@@ -18,7 +18,9 @@ interface GuidanceBarProps {
   errorText: string | null;
   reconnecting: { active: boolean; attempt: number; maxAttempts: number };
   privacyActive?: boolean;
-  demoteStartCta?: boolean;
+  showVisualizer?: boolean;
+  showClockGoalBox?: boolean;
+  quickPhrases?: ReadonlyArray<{ label: string; text: string }>;
   onStart: () => void;
   onPause: () => void;
   onStop: () => void;
@@ -57,7 +59,9 @@ export const GuidanceBar: React.FC<GuidanceBarProps> = ({
   errorText,
   reconnecting,
   privacyActive = false,
-  demoteStartCta = false,
+  showVisualizer = true,
+  showClockGoalBox = true,
+  quickPhrases,
   onStart,
   onPause,
   onStop,
@@ -116,7 +120,7 @@ export const GuidanceBar: React.FC<GuidanceBarProps> = ({
       </div>
 
       {/* Live Voice Presence Visualizer (reflects real runtime state only) */}
-      <SkyLiveVisualizer state={skyState} compact />
+      {showVisualizer && <SkyLiveVisualizer state={skyState} compact />}
 
       {/* Calm Teal-Tinted Hero Spoken Caption */}
       <div
@@ -133,31 +137,33 @@ export const GuidanceBar: React.FC<GuidanceBarProps> = ({
         </p>
       </div>
 
-      {/* Confirmed Goal Chip */}
-      <div className="goal-box">
-        <span className="goal-label">{strings.goalLabel}</span>
-        <div className="goal-value" data-testid="confirmed-goal">
-          {goal ? (
-            <div className="goal-pill-row">
-              <span className="goal-time-pill tabular-nums">
-                {formatTime12(goal.hour24, goal.minute)}
-              </span>
-              <span className="goal-days-pills">
-                {goal.days.map((d) => (
-                  <span key={d} className="goal-day-pill">
-                    {strings.dayShort[d]}
-                  </span>
-                ))}
-              </span>
-              <span className={`goal-state-tag ${goal.enabled ? "is-on" : "is-off"}`}>
-                {goal.enabled ? "On" : "Off"}
-              </span>
-            </div>
-          ) : (
-            <span className="goal-empty">{strings.noGoalYet}</span>
-          )}
+      {/* Confirmed Goal Chip (Clock v1 only) */}
+      {showClockGoalBox && (
+        <div className="goal-box">
+          <span className="goal-label">{strings.goalLabel}</span>
+          <div className="goal-value" data-testid="confirmed-goal">
+            {goal ? (
+              <div className="goal-pill-row">
+                <span className="goal-time-pill tabular-nums">
+                  {formatTime12(goal.hour24, goal.minute)}
+                </span>
+                <span className="goal-days-pills">
+                  {goal.days.map((d) => (
+                    <span key={d} className="goal-day-pill">
+                      {strings.dayShort[d]}
+                    </span>
+                  ))}
+                </span>
+                <span className={`goal-state-tag ${goal.enabled ? "is-on" : "is-off"}`}>
+                  {goal.enabled ? "On" : "Off"}
+                </span>
+              </div>
+            ) : (
+              <span className="goal-empty">{strings.noGoalYet}</span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {reconnecting.active && (
         <div
@@ -179,8 +185,8 @@ export const GuidanceBar: React.FC<GuidanceBarProps> = ({
       <div className="primary-cta-row">
         {!sessionActive ? (
           <Button
-            variant={demoteStartCta ? "tonal" : "primary"}
-            size={demoteStartCta ? "md" : "lg"}
+            variant="primary"
+            size="lg"
             fullWidth
             leftIcon={<MicIcon size={18} />}
             onClick={onStart}
@@ -271,7 +277,7 @@ export const GuidanceBar: React.FC<GuidanceBarProps> = ({
         </form>
 
         <div className="quick-phrases" role="group" aria-label={strings.quickPhrasesLabel}>
-          {strings.quickPhrases.map((phrase) => (
+          {(quickPhrases ?? strings.quickPhrases).map((phrase) => (
             <button
               key={phrase.label}
               type="button"

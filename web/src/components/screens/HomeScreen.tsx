@@ -1,6 +1,12 @@
 import React from "react";
 import { Skeleton } from "../ui";
-import { AlarmIcon, BluetoothIcon, ImageIcon, MicIcon, TextSizeIcon } from "./Icons";
+import {
+  AlarmIcon,
+  BagIcon,
+  BluetoothIcon,
+  ImageIcon,
+  TextSizeIcon,
+} from "./Icons";
 import type { SimulatedAppId } from "../../simulator/multiAppSimulator";
 import { SkyLiveVisualizer, type SkyLiveState } from "../SkyLiveVisualizer";
 
@@ -9,7 +15,7 @@ export interface ExamplePrompt {
   label: string;
   prompt: string;
   app: SimulatedAppId;
-  icon: "bluetooth" | "text" | "alarm" | "photo";
+  icon: "bluetooth" | "text" | "alarm" | "photo" | "shopping";
 }
 
 export const EVERYDAY_EXAMPLES: readonly ExamplePrompt[] = [
@@ -28,18 +34,18 @@ export const EVERYDAY_EXAMPLES: readonly ExamplePrompt[] = [
     icon: "text",
   },
   {
-    id: "ex_alarm",
-    label: "Set a morning alarm",
-    prompt: "6:30 AM daily",
-    app: "clock",
-    icon: "alarm",
+    id: "ex_shop_honey",
+    label: "Add Forest Honey",
+    prompt: "Add Forest Honey Jar to my cart",
+    app: "shopping",
+    icon: "shopping",
   },
   {
-    id: "ex_photo",
-    label: "Find a photo",
-    prompt: "Find a photo in Family album",
-    app: "gallery",
-    icon: "photo",
+    id: "ex_shop_biscuits",
+    label: "Add Digestive Biscuits",
+    prompt: "Add Digestive Biscuits to my cart",
+    app: "shopping",
+    icon: "shopping",
   },
 ] as const;
 
@@ -72,6 +78,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         return <AlarmIcon size={18} />;
       case "photo":
         return <ImageIcon size={18} />;
+      case "shopping":
+        return <BagIcon size={18} />;
     }
   };
 
@@ -111,7 +119,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 How can I help you today?
               </h2>
               <p className="home-hero-subtitle">
-                Tap the glass circle or pick an everyday task below. I&apos;ll guide you one calm step at a time.
+                Tap the orb or pick a quick task below, or use the control panel on the right.
               </p>
             </>
           )}
@@ -119,18 +127,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       </div>
 
       <div className="home-hero-sheet">
-        <button
-          type="button"
-          className="hero-mic-cta"
-          onClick={onStartAssistance}
-          data-testid="home-hero-cta"
-        >
-          <span className="hero-mic-icon" aria-hidden="true">
-            <MicIcon size={22} />
-          </span>
-          <span>{startLabel}</span>
-        </button>
-
         <div className="example-chips-grid" role="group" aria-label="Everyday tasks">
           {EVERYDAY_EXAMPLES.map((example) => (
             <button

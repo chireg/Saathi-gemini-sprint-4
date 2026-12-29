@@ -37,6 +37,7 @@ interface MultiAppPhoneProps {
   onClockAction: (action: ClockAction) => void;
   onResumeFromPrivacy: () => void;
   highlightedElementId?: string | null;
+  visibleAppIds?: readonly SimulatedAppId[];
 }
 
 function renderAppIcon(id: SimulatedAppId) {
@@ -68,13 +69,17 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
   onClockAction,
   onResumeFromPrivacy,
   highlightedElementId,
+  visibleAppIds,
 }) => {
   const isHighlighted = (id: string) => highlightedElementId === id;
+  const appsToShow = visibleAppIds
+    ? SIMULATED_APPS.filter((app) => visibleAppIds.includes(app.id))
+    : SIMULATED_APPS;
 
   return (
     <div className="phone-simulator-wrap" data-testid="multi-app-simulator">
       <div className="app-switcher-bar" role="tablist" aria-label="Simulated phone apps">
-        {SIMULATED_APPS.map((app) => {
+        {appsToShow.map((app) => {
           const active = multiState.activeApp === app.id;
           return (
             <button
@@ -125,6 +130,7 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                   type="button"
                   className={`btn-icon ${isHighlighted("el_settings_back") ? "is-v2-highlighted" : ""}`}
                   aria-label="Back to Settings"
+                  data-saathi-id="el_settings_back"
                   onClick={() => onMultiAction({ type: "OPEN_DISPLAY_SETTINGS", open: false })}
                 >
                   <ArrowLeftIcon size={18} />
@@ -159,6 +165,7 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                   className={`switch-btn ${multiState.settings.bluetoothEnabled ? "is-on" : "is-off"} ${
                     isHighlighted("el_bluetooth_switch") ? "is-v2-highlighted" : ""
                   }`}
+                  data-saathi-id="el_bluetooth_switch"
                   data-testid="sim-bluetooth-switch"
                   onClick={() => onMultiAction({ type: "TOGGLE_BLUETOOTH" })}
                 >
@@ -184,6 +191,7 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                   className={`switch-btn ${multiState.settings.wifiEnabled ? "is-on" : "is-off"} ${
                     isHighlighted("el_wifi_switch") ? "is-v2-highlighted" : ""
                   }`}
+                  data-saathi-id="el_wifi_switch"
                   data-testid="sim-wifi-switch"
                   onClick={() => onMultiAction({ type: "TOGGLE_WIFI" })}
                 >
@@ -196,6 +204,7 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 className={`sim-row sim-row-btn ${
                   isHighlighted("el_display_row") ? "is-v2-highlighted" : ""
                 }`}
+                data-saathi-id="el_display_row"
                 onClick={() => onMultiAction({ type: "OPEN_DISPLAY_SETTINGS", open: true })}
                 data-testid="sim-display-row"
               >
@@ -221,8 +230,9 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                     type="button"
                     className={`choice-pill ${
                       multiState.settings.textSizePercent === pct ? "is-selected" : ""
-                    }`}
+                    } ${isHighlighted(`el_text_size_${pct}`) ? "is-v2-highlighted" : ""}`}
                     aria-pressed={multiState.settings.textSizePercent === pct}
+                    data-saathi-id={`el_text_size_${pct}`}
                     onClick={() => onMultiAction({ type: "SET_TEXT_SIZE", percent: pct })}
                     data-testid={`sim-text-size-${pct}`}
                   >
@@ -252,19 +262,24 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
             <span className="demo-badge">SIMULATED PHONE · CONTACTS</span>
             <h2 className="sim-app-title">Contacts</h2>
           </header>
-          <Input
-            type="search"
-            search
-            clearable
-            onClear={() => onMultiAction({ type: "SET_CONTACT_SEARCH", query: "" })}
-            clearLabel="Clear contact search"
-            className="sim-search"
-            placeholder="Search family or clinic"
-            value={multiState.contacts.searchQuery}
-            onChange={(e) =>
-              onMultiAction({ type: "SET_CONTACT_SEARCH", query: e.target.value })
-            }
-          />
+          <div
+            className={isHighlighted("el_contact_search") ? "is-v2-highlighted" : undefined}
+            data-saathi-id="el_contact_search"
+          >
+            <Input
+              type="search"
+              search
+              clearable
+              onClear={() => onMultiAction({ type: "SET_CONTACT_SEARCH", query: "" })}
+              clearLabel="Clear contact search"
+              className="sim-search"
+              placeholder="Search family or clinic"
+              value={multiState.contacts.searchQuery}
+              onChange={(e) =>
+                onMultiAction({ type: "SET_CONTACT_SEARCH", query: e.target.value })
+              }
+            />
+          </div>
           <div className="sim-list">
             {SIMULATED_CONTACTS.filter((c) =>
               c.name.toLowerCase().includes(multiState.contacts.searchQuery.toLowerCase())
@@ -274,7 +289,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 type="button"
                 className={`sim-row sim-row-btn ${
                   multiState.contacts.selectedContactId === c.id ? "is-selected" : ""
-                }`}
+                } ${isHighlighted(`el_contact_${c.id}`) ? "is-v2-highlighted" : ""}`}
+                data-saathi-id={`el_contact_${c.id}`}
                 onClick={() => onMultiAction({ type: "SELECT_CONTACT", id: c.id })}
               >
                 <div className="sim-row-lead">
@@ -309,7 +325,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 type="button"
                 className={`choice-pill ${
                   multiState.calendar.selectedDay === day ? "is-selected" : ""
-                }`}
+                } ${isHighlighted(`el_cal_${day.toLowerCase()}`) ? "is-v2-highlighted" : ""}`}
+                data-saathi-id={`el_cal_${day.toLowerCase()}`}
                 onClick={() => onMultiAction({ type: "SELECT_CALENDAR_DAY", day })}
               >
                 {day}
@@ -328,6 +345,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
             variant="primary"
             size="md"
             fullWidth
+            className={isHighlighted("el_cal_add_event") ? "is-v2-highlighted" : undefined}
+            data-saathi-id="el_cal_add_event"
             onClick={() => onMultiAction({ type: "ADD_CALENDAR_EVENT" })}
           >
             New reminder
@@ -353,7 +372,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 type="button"
                 className={`choice-pill ${
                   multiState.gallery.selectedAlbum === album ? "is-selected" : ""
-                }`}
+                } ${isHighlighted(`el_album_${album.toLowerCase()}`) ? "is-v2-highlighted" : ""}`}
+                data-saathi-id={`el_album_${album.toLowerCase()}`}
                 onClick={() => onMultiAction({ type: "SELECT_ALBUM", album })}
               >
                 {album}
@@ -371,7 +391,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 type="button"
                 className={`sim-photo-tile ${
                   multiState.gallery.selectedPhotoId === p.id ? "is-selected" : ""
-                }`}
+                } ${isHighlighted(`el_photo_${p.id}`) ? "is-v2-highlighted" : ""}`}
+                data-saathi-id={`el_photo_${p.id}`}
                 onClick={() => onMultiAction({ type: "SELECT_PHOTO", id: p.id })}
               >
                 <ImageIcon size={22} />
@@ -394,17 +415,22 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
             <span className="demo-badge">SIMULATED PHONE · MAPS</span>
             <h2 className="sim-app-title">Nearby places</h2>
           </header>
-          <Input
-            type="search"
-            search
-            clearable
-            onClear={() => onMultiAction({ type: "SET_MAPS_SEARCH", query: "" })}
-            clearLabel="Clear maps search"
-            className="sim-search"
-            placeholder="Search pharmacy, park, market"
-            value={multiState.maps.searchQuery}
-            onChange={(e) => onMultiAction({ type: "SET_MAPS_SEARCH", query: e.target.value })}
-          />
+          <div
+            className={isHighlighted("el_maps_search") ? "is-v2-highlighted" : undefined}
+            data-saathi-id="el_maps_search"
+          >
+            <Input
+              type="search"
+              search
+              clearable
+              onClear={() => onMultiAction({ type: "SET_MAPS_SEARCH", query: "" })}
+              clearLabel="Clear maps search"
+              className="sim-search"
+              placeholder="Search pharmacy, park, market"
+              value={multiState.maps.searchQuery}
+              onChange={(e) => onMultiAction({ type: "SET_MAPS_SEARCH", query: e.target.value })}
+            />
+          </div>
           <div className="sim-list">
             {SIMULATED_PLACES.filter((pl) =>
               pl.name.toLowerCase().includes(multiState.maps.searchQuery.toLowerCase())
@@ -414,7 +440,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 type="button"
                 className={`sim-row sim-row-btn ${
                   multiState.maps.selectedPlace === pl.id ? "is-selected" : ""
-                }`}
+                } ${isHighlighted(`el_place_${pl.id}`) ? "is-v2-highlighted" : ""}`}
+                data-saathi-id={`el_place_${pl.id}`}
                 onClick={() => onMultiAction({ type: "SELECT_PLACE", place: pl.id })}
               >
                 <div className="sim-row-lead">
@@ -455,6 +482,8 @@ export const MultiAppPhone: React.FC<MultiAppPhoneProps> = ({
                 <Button
                   variant="secondary"
                   size="sm"
+                  className={isHighlighted(`el_add_${pr.id}`) ? "is-v2-highlighted" : undefined}
+                  data-saathi-id={`el_add_${pr.id}`}
                   onClick={() => onMultiAction({ type: "ADD_TO_CART", item: pr.name })}
                 >
                   Add

@@ -339,4 +339,84 @@ class DeploymentCandidateGuardTest {
         )
         assertNull(AppNameMatcher.findBestMatch("NonExistentApp", candidates))
     }
+
+    @Test
+    fun selfAppAllowsOpenAppAndBlocksStopControlInAutoMode() {
+        val btnBounds = LocalBounds(100, 1800, 500, 1960)
+        val selfSnap = UniversalExtractionResult(
+            observation = ScreenObservationMessage(
+                appPackage = "com.saathi.app",
+                screenVersion = 2,
+                timestampMs = 1_700_000_000_000L,
+                viewportWidth = 1080,
+                viewportHeight = 2400,
+                elements = listOf(
+                    UiElement(
+                        id = "el_stop",
+                        resourceId = "stopButton",
+                        text = "Stop",
+                        role = ElementRole.BUTTON,
+                        visible = true,
+                        enabled = true,
+                        clickable = true,
+                    )
+                ),
+            ),
+            localBoundsMap = mapOf("el_stop" to btnBounds),
+            privacyVerdict = PrivacyVerdict.SAFE,
+            semanticHash = "hash_self",
+            redactedNodeCount = 0,
+            isIgnoredSystemOverlay = false,
+        )
+
+        val openMaps = PerformActionMessage(
+            requestId = "self_open_maps",
+            action = ActionKind.OPEN_APP,
+            appName = "Maps",
+            screenVersion = 2,
+            goalRev = 1,
+            guidanceRev = 1,
+        )
+        val openResult = AutoActionSafetyGuard.validate(
+            actionMsg = openMaps,
+            executionMode = ExecutionMode.AUTO,
+            sessionActive = true,
+            paused = false,
+            privacyRestricted = false,
+            universalSnapshot = selfSnap,
+            currentScreenRev = 2,
+            currentGoalRev = 1,
+            displayLeft = 0,
+            displayTop = 0,
+            displayRight = 1080,
+            displayBottom = 2400,
+        )
+        assertTrue(openResult is ActionValidation.Allowed)
+
+        val tapStop = PerformActionMessage(
+            requestId = "self_tap_stop",
+            action = ActionKind.TAP,
+            targetElementId = "el_stop",
+            screenVersion = 2,
+            goalRev = 1,
+            guidanceRev = 1,
+        )
+        assertEquals(
+            ActionValidation.Blocked("self_session_control_protected"),
+            AutoActionSafetyGuard.validate(
+                actionMsg = tapStop,
+                executionMode = ExecutionMode.AUTO,
+                sessionActive = true,
+                paused = false,
+                privacyRestricted = false,
+                universalSnapshot = selfSnap,
+                currentScreenRev = 2,
+                currentGoalRev = 1,
+                displayLeft = 0,
+                displayTop = 0,
+                displayRight = 1080,
+                displayBottom = 2400,
+            ),
+        )
+    }
 }

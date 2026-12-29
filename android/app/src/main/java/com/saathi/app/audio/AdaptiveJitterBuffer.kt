@@ -185,7 +185,7 @@ class AdaptiveJitterBuffer(
         if (envelope.expiryPolicy != ExpiryPolicyCode.NEVER) {
             if (envelope.goalRevision > 0 &&
                 state.activeGoalRev > 0 &&
-                envelope.goalRevision != state.activeGoalRev
+                envelope.goalRevision < state.activeGoalRev
             ) {
                 return false to "stale_goal_rev"
             }
@@ -511,7 +511,7 @@ class AdaptiveJitterBuffer(
         if (envelope.expiryPolicy != ExpiryPolicyCode.NEVER) {
             if (envelope.goalRevision > 0 &&
                 state.activeGoalRev > 0 &&
-                envelope.goalRevision != state.activeGoalRev
+                envelope.goalRevision < state.activeGoalRev
             ) {
                 return false to "stale_goal_rev"
             }

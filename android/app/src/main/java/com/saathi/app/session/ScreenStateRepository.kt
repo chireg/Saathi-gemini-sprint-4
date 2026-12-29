@@ -295,7 +295,7 @@ class ScreenStateRepository {
                 win.hasRoot &&
                     win.type != WINDOW_TYPE_INPUT_METHOD &&
                     win.type != WINDOW_TYPE_ACCESSIBILITY_OVERLAY &&
-                    win.packageName != selfPackageName &&
+                    (win.packageName != selfPackageName || win.type == WINDOW_TYPE_APPLICATION) &&
                     (win.packageName.isNullOrBlank() || win.packageName !in imePackages)
             }
 
@@ -313,6 +313,7 @@ class ScreenStateRepository {
                 compareByDescending<WindowCandidate> { it.isFocused && it.isActive }
                     .thenByDescending { it.isActive }
                     .thenByDescending { it.isFocused }
+                    .thenByDescending { it.packageName != selfPackageName }
                     .thenByDescending { it.layer }
             ).firstOrNull()
 

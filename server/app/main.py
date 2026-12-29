@@ -392,6 +392,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=exc.status_code,
             )
 
+    @app.get("/api/health")
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
         return JSONResponse(

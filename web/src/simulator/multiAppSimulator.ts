@@ -89,6 +89,12 @@ export const SIMULATED_APPS: readonly SimulatedAppMeta[] = [
   },
 ] as const;
 
+/** Simplified subset shown in the public web Live Demo UI. */
+export const DEMO_VISIBLE_APP_IDS: readonly SimulatedAppId[] = [
+  "settings",
+  "shopping",
+] as const;
+
 export interface MultiAppState {
   activeApp: SimulatedAppId;
   screenVersion: number;
@@ -407,18 +413,25 @@ export function buildScreenObservation(
             boundsNorm: [0.06, 0.24, 0.48, 0.34],
           }),
           makeEl({
+            id: "el_text_size_125",
+            role: "button",
+            text: "Medium (125%)",
+            selected: state.settings.textSizePercent === 125,
+            boundsNorm: [0.52, 0.24, 0.94, 0.34],
+          }),
+          makeEl({
             id: "el_text_size_150",
             role: "button",
             text: "Large (150%)",
             selected: state.settings.textSizePercent === 150,
-            boundsNorm: [0.52, 0.24, 0.94, 0.34],
+            boundsNorm: [0.06, 0.38, 0.48, 0.48],
           }),
           makeEl({
             id: "el_text_size_200",
             role: "button",
             text: "Largest (200%)",
             selected: state.settings.textSizePercent === 200,
-            boundsNorm: [0.06, 0.38, 0.94, 0.48],
+            boundsNorm: [0.52, 0.38, 0.94, 0.48],
           }),
         ],
       };

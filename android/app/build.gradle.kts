@@ -35,8 +35,8 @@ android {
         applicationId = "com.saathi.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_WS_URL", "\"$resolvedDefaultWsUrl\"")

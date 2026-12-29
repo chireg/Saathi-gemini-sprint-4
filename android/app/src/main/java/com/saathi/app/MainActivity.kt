@@ -2,9 +2,6 @@ package com.saathi.app
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.animation.AnimatorSet
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -17,7 +14,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -81,6 +77,7 @@ import com.saathi.app.session.SaathiSessionState
 import com.saathi.app.ui.AccessibilityHelpers
 import com.saathi.app.ui.HumanInterventionHelper
 import com.saathi.app.ui.LiquidGlassOrbView
+import com.saathi.app.ui.SaathiPebbleLogoView
 import com.saathi.app.ui.SaathiScreen
 import com.saathi.app.ui.SaathiScreenRouter
 import com.saathi.app.ui.SaathiSliderView
@@ -107,7 +104,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: View
 
     // Screen 1: Splash
-    private lateinit var splashOrb: LiquidGlassOrbView
+    private lateinit var splashLogo: SaathiPebbleLogoView
 
     // Screen 2: Onboarding
     private var onboardingStep: Int = 0
@@ -220,8 +217,7 @@ class MainActivity : AppCompatActivity() {
     private var lastHintUpdatedAtMs: Long = 0L
     private val pendingPromptAfterConnect = AtomicReference<String?>(null)
     private var splashRunnable: Runnable? = null
-    private lateinit var homeBrandLogo: ImageView
-    private var homeLogoAnimator: AnimatorSet? = null
+    private lateinit var homeBrandLogo: SaathiPebbleLogoView
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -321,14 +317,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        homeLogoAnimator?.cancel()
-        homeLogoAnimator = null
         super.onPause()
     }
 
     override fun onDestroy() {
-        homeLogoAnimator?.cancel()
-        homeLogoAnimator = null
         splashRunnable?.let { mainHandler.removeCallbacks(it) }
         splashRunnable = null
         onboardingSpeaker.shutdown()
@@ -352,8 +344,10 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         rootContainer = findViewById(R.id.rootContainer)
 
-        splashOrb = findViewById(R.id.splashOrb)
+        splashLogo = findViewById(R.id.splashLogo)
+        splashLogo.setLogoMode(SaathiPebbleLogoView.LogoMode.SPLASH)
         homeBrandLogo = findViewById(R.id.homeBrandLogo)
+        homeBrandLogo.setLogoMode(SaathiPebbleLogoView.LogoMode.HEADER)
 
         onboardingStepIcon = findViewById(R.id.onboardingStepIcon)
         onboardingStepBadge = findViewById(R.id.onboardingStepBadge)
@@ -596,7 +590,7 @@ class MainActivity : AppCompatActivity() {
 
     // Screen 1: Splash (bounded 850ms transition — skipped when restoring from theme change)
     private fun setupSplash(skipTimer: Boolean) {
-        splashOrb.setState(LiquidGlassOrbView.OrbState.IDLE)
+        splashLogo.restartSplashReveal()
         if (skipTimer) return
         val task = Runnable {
             if (isFinishing || isDestroyed) return@Runnable
@@ -847,6 +841,9 @@ class MainActivity : AppCompatActivity() {
     // Screen 5: Home Screen
     private fun setupHome() {
         homeHeroOrb.setState(LiquidGlassOrbView.OrbState.IDLE)
+        if (::homeBrandLogo.isInitialized) {
+            homeBrandLogo.setLogoState(SaathiPebbleLogoView.LogoState.IDLE)
+        }
 
         findViewById<ImageButton>(R.id.homeLanguageButton).setOnClickListener {
             router.navigateTo(SaathiScreen.LANGUAGE_VOICE)
@@ -1417,7 +1414,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyReducedMotionSetting(userPref: Boolean) {
-        splashOrb.setReducedMotion(userPref)
+        splashLogo.setReducedMotion(userPref)
         homeHeroOrb.setReducedMotion(userPref)
         liveOrbView.setReducedMotion(userPref)
         liveShimmerRow1.setReducedMotion(userPref)
@@ -1425,39 +1422,7 @@ class MainActivity : AppCompatActivity() {
         liveShimmerRow3.setReducedMotion(userPref)
         if (::settingsPaceSlider.isInitialized) settingsPaceSlider.setReducedMotion(userPref)
         if (::caregiverPaceSlider.isInitialized) caregiverPaceSlider.setReducedMotion(userPref)
-        updateHomeLogoAnimation(userPref)
-    }
-
-    private fun updateHomeLogoAnimation(reducedMotion: Boolean) {
-        homeLogoAnimator?.cancel()
-        homeLogoAnimator = null
-        if (!::homeBrandLogo.isInitialized) return
-        if (reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
-            homeBrandLogo.scaleX = 1f
-            homeBrandLogo.scaleY = 1f
-            homeBrandLogo.alpha = 1f
-            return
-        }
-        val interp = AccelerateDecelerateInterpolator()
-        val scaleX = ObjectAnimator.ofFloat(homeBrandLogo, View.SCALE_X, 1f, 1.055f, 1f).apply {
-            duration = 3600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = interp
-        }
-        val scaleY = ObjectAnimator.ofFloat(homeBrandLogo, View.SCALE_Y, 1f, 1.055f, 1f).apply {
-            duration = 3600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = interp
-        }
-        val alpha = ObjectAnimator.ofFloat(homeBrandLogo, View.ALPHA, 0.94f, 1f, 0.94f).apply {
-            duration = 3600L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = interp
-        }
-        homeLogoAnimator = AnimatorSet().apply {
-            playTogether(scaleX, scaleY, alpha)
-            start()
-        }
+        if (::homeBrandLogo.isInitialized) homeBrandLogo.setReducedMotion(userPref)
     }
 
     private fun startGuidanceSession() {
@@ -1790,6 +1755,16 @@ class MainActivity : AppCompatActivity() {
         }
         liveOrbView.setState(orbState)
         liveOrbView.setLoading(isConnecting)
+        if (::homeBrandLogo.isInitialized) {
+            homeBrandLogo.setLogoState(
+                when (orbState) {
+                    LiquidGlassOrbView.OrbState.LISTENING -> SaathiPebbleLogoView.LogoState.LISTENING
+                    LiquidGlassOrbView.OrbState.SPEAKING -> SaathiPebbleLogoView.LogoState.SPEAKING
+                    LiquidGlassOrbView.OrbState.COMPLETED -> SaathiPebbleLogoView.LogoState.COMPLETED
+                    else -> SaathiPebbleLogoView.LogoState.IDLE
+                }
+            )
+        }
         updateLiveStageTint(orbState)
 
         val showShimmer = isConnecting || (isThinking && waitingForFirstCaption)

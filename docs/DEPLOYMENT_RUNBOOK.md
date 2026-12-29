@@ -212,7 +212,9 @@ export BASE_URL="https://candidate---<SERVICE_HOST>"
 export WSS_URL="wss://candidate---<SERVICE_HOST>/ws"
 
 # 1. Liveness & config summary (expect env, autoModeEnabled, status=ok, fixtureMode=false)
-curl -fsS "$BASE_URL/healthz" | jq .
+# Note: Cloud Run's Google Front End reserves /healthz on external URLs, so external
+# smoke tests use /api/health (internal container probes and local Docker continue using /healthz).
+curl -fsS "$BASE_URL/api/health" | jq .
 
 # 2. Readiness (expect 200, ready=true)
 curl -fsS "$BASE_URL/readyz" | jq .
@@ -303,7 +305,7 @@ REGION="<REGION>" \
 ```
 This sets `ALLOW_AUTO_MODE=false` on Cloud Run. Existing/new sessions immediately receive `auto_mode_disabled_by_server` on any `auto` request. Confirm via:
 ```bash
-curl -fsS "https://<PRODUCTION_HOST>/healthz" | jq '.autoModeEnabled'
+curl -fsS "https://<PRODUCTION_HOST>/api/health" | jq '.autoModeEnabled'
 # Expected: false
 ```
 
@@ -314,7 +316,7 @@ PROJECT_ID="<PROJECT_ID>" \
 REGION="<REGION>" \
   ./deploy/cloudrun.sh rollback "<PREVIOUS_REVISION_NAME>"
 ```
-Verify `/healthz`, `/readyz`, and WS handshake immediately after rollback.
+Verify `/api/health`, `/readyz`, and WS handshake immediately after rollback.
 
 ### C. Android Forward-Fix Strategy
 Installed Android APKs cannot be silently downgraded by version code on Play or managed devices. For client-side regressions:
